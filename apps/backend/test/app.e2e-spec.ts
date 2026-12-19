@@ -22,14 +22,14 @@ describe('App (e2e)', () => {
     await app.close();
   });
 
-  it('serves endpoints under /api/v1', () => {
+  it('GET /api/v1/health responds without a database', () => {
     return request(app.getHttpServer())
-      .get('/api/v1')
+      .get('/api/v1/health')
       .expect(200)
-      .expect('Hello World!');
+      .expect({ status: 'ok', service: 'spendsense-backend' });
   });
 
   it('does not serve routes without the /api/v1 prefix', () => {
-    return request(app.getHttpServer()).get('/').expect(404);
+    return request(app.getHttpServer()).get('/health').expect(404);
   });
 });
