@@ -62,3 +62,23 @@ describe('Global validation (e2e)', () => {
       .expect(400);
   });
 });
+
+describe('Validation error format (e2e)', () => {
+  it('reports field-level details with VALIDATION_ERROR', async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [SampleController],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/validation-sample')
+      .send({ name: 'Rent', quantity: 0 })
+      .expect(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.details).toEqual([
+      { field: 'quantity', message: 'quantity must not be less than 1' },
+    ]);
+    await app.close();
+  });
+});
