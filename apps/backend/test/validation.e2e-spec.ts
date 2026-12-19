@@ -18,7 +18,11 @@ class SampleDto {
 class SampleController {
   @Post()
   create(@Body() body: SampleDto) {
-    return { isDto: body instanceof SampleDto, ...body };
+    return {
+      isDto: body instanceof SampleDto,
+      name: body.name,
+      quantity: body.quantity,
+    };
   }
 }
 
