@@ -4,7 +4,10 @@ import {
   ValidationError,
   ValidationPipe,
 } from '@nestjs/common';
-import { AppException, ErrorDetail } from './common/exceptions/app.exception.js';
+import {
+  AppException,
+  ErrorDetail,
+} from './common/exceptions/app.exception.js';
 import { ErrorCode } from './common/exceptions/error-codes.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 
