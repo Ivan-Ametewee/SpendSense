@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'sample_screen.dart';
+import 'router/app_router.dart';
 import 'theme/app_theme.dart';
 
-class SpendSenseApp extends StatelessWidget {
+class SpendSenseApp extends ConsumerWidget {
   const SpendSenseApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
+  Widget build(BuildContext context, WidgetRef ref) {
+    return MaterialApp.router(
       title: 'SpendSense',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
-      home: const SampleScreen(),
+      routerConfig: ref.watch(appRouterProvider),
     );
   }
 }

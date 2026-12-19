@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/app/app.dart';
-import 'package:spendsense/app/sample_screen.dart';
+import 'package:spendsense/features/authentication/presentation/pages/welcome_page.dart';
 import 'package:spendsense/app/theme/app_colors.dart';
 import 'package:spendsense/app/theme/app_theme.dart';
 import 'package:spendsense/app/theme/app_typography.dart';
@@ -41,8 +41,8 @@ void main() {
   ) async {
     await tester.pumpWidget(const ProviderScope(child: SpendSenseApp()));
 
-    expect(find.byType(SampleScreen), findsOneWidget);
-    final context = tester.element(find.byType(SampleScreen));
+    expect(find.byType(WelcomePage), findsOneWidget);
+    final context = tester.element(find.byType(WelcomePage));
     expect(Theme.of(context).colorScheme.primary, AppColors.primary);
     expect(context.financeColors.income, AppColors.income);
 

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-import 'providers/app_providers.dart';
-import 'theme/app_spacing.dart';
+import '../../../../app/providers/app_providers.dart';
+import '../../../../app/router/route_names.dart';
+import '../../../../app/theme/app_spacing.dart';
 
-/// Temporary screen that demonstrates the application theme.
-/// Replaced by real routes in Task 0.3.4.
-class SampleScreen extends ConsumerWidget {
-  const SampleScreen({super.key});
+/// Placeholder authentication entry screen (real screen: Task 10.2.1).
+class WelcomePage extends ConsumerWidget {
+  const WelcomePage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -39,7 +40,10 @@ class SampleScreen extends ConsumerWidget {
             style: textTheme.bodyLarge,
           ),
           const SizedBox(height: AppSpacing.xl),
-          FilledButton(onPressed: () {}, child: const Text('Get started')),
+          FilledButton(
+            onPressed: () => context.go(RoutePaths.home),
+            child: const Text('Get started'),
+          ),
         ],
       ),
     );
