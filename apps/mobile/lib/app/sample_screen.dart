@@ -1,0 +1,45 @@
+import 'package:flutter/material.dart';
+
+import 'theme/app_spacing.dart';
+
+/// Temporary screen that demonstrates the application theme.
+/// Replaced by real routes in Task 0.3.4.
+class SampleScreen extends StatelessWidget {
+  const SampleScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('SpendSense')),
+      body: ListView(
+        padding: AppSpacing.screen,
+        children: [
+          const SizedBox(height: AppSpacing.lg),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Total balance', style: textTheme.labelMedium),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text('GH₵0.00', style: textTheme.displaySmall),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Text('Your money, clearly', style: textTheme.headlineSmall),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'See where you stand, what is coming up and what you can safely spend.',
+            style: textTheme.bodyLarge,
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          FilledButton(onPressed: () {}, child: const Text('Get started')),
+        ],
+      ),
+    );
+  }
+}
