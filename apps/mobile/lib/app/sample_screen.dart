@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'providers/app_providers.dart';
 import 'theme/app_spacing.dart';
 
 /// Temporary screen that demonstrates the application theme.
 /// Replaced by real routes in Task 0.3.4.
-class SampleScreen extends StatelessWidget {
+class SampleScreen extends ConsumerWidget {
   const SampleScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('SpendSense')),
+      appBar: AppBar(title: Text(ref.watch(appNameProvider))),
       body: ListView(
         padding: AppSpacing.screen,
         children: [

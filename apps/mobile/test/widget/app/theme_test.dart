@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/app/app.dart';
 import 'package:spendsense/app/sample_screen.dart';
@@ -38,7 +39,7 @@ void main() {
   testWidgets('sample screen renders using the application theme', (
     tester,
   ) async {
-    await tester.pumpWidget(const SpendSenseApp());
+    await tester.pumpWidget(const ProviderScope(child: SpendSenseApp()));
 
     expect(find.byType(SampleScreen), findsOneWidget);
     final context = tester.element(find.byType(SampleScreen));
@@ -56,7 +57,7 @@ void main() {
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-        child: const SpendSenseApp(),
+        child: const ProviderScope(child: SpendSenseApp()),
       ),
     );
     expect(tester.takeException(), isNull);
