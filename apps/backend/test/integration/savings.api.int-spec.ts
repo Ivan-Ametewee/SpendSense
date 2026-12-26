@@ -387,3 +387,180 @@ describe('Savings goal progress (Task 3.4.5)', () => {
     expect((await progressOf(me, g.id)).savedAmount).toBe('0');
   });
 });
+
+describe('POST /api/v1/savings-goals/:id/contributions (Task 3.4.6)', () => {
+  const account = async (
+    u: User,
+    name: string,
+    accountType: string,
+    openingBalance = '0',
+  ) =>
+    (
+      await as(u, http().post('/api/v1/accounts'))
+        .send({ name, accountType, currency: 'GHS', openingBalance })
+        .expect(201)
+    ).body.data.id as string;
+  const balance = async (u: User, accountId: string) =>
+    (await as(u, http().get(`/api/v1/accounts/${accountId}`)).expect(200)).body
+      .data.balance;
+  const contribute = (u: User, goalId: string, body: object) =>
+    as(u, http().post(`/api/v1/savings-goals/${goalId}/contributions`)).send({
+      amount: '20000',
+      currency: 'GHS',
+      ...body,
+    });
+
+  async function setup() {
+    const me = await userWithProfile();
+    const momo = await account(me, 'MoMo', 'MOBILE_MONEY', '100000');
+    const savings = await account(me, 'Savings', 'SAVINGS');
+    const goal = (await createGoal(me, { targetAmount: '100000' }).expect(201))
+      .body.data;
+    return {
+      me,
+      momo,
+      savings,
+      goal,
+      route: { sourceAccountId: momo, destinationAccountId: savings },
+    };
+  }
+
+  it('records a transfer between accounts, linked to the goal', async () => {
+    const { me, momo, savings, goal, route } = await setup();
+    const res = await contribute(me, goal.id, {
+      ...route,
+      contributedAt: '2026-12-19T10:00:00Z',
+    }).expect(201);
+    expect(res.body.data).toEqual({
+      contributionId: expect.any(String),
+      savingsGoalId: goal.id,
+      transactionId: expect.any(String),
+      amount: '20000',
+      currency: 'GHS',
+      contributedAt: '2026-12-19T10:00:00.000Z',
+      status: 'RECORDED',
+    });
+    expect([await balance(me, momo), await balance(me, savings)]).toEqual([
+      '80000',
+      '20000',
+    ]);
+
+    const t = (
+      await as(
+        me,
+        http().get(`/api/v1/transactions/${res.body.data.transactionId}`),
+      ).expect(200)
+    ).body.data;
+    expect(t).toMatchObject({
+      type: 'TRANSFER',
+      accountId: momo,
+      destinationAccountId: savings,
+      amount: '20000',
+      accounting: { status: 'POSTED' },
+    });
+    // A transfer, not income or expense: nothing posts to 4000/5000.
+    const pnl = await ctx.prisma.journalLine.count({
+      where: {
+        journalEntry: { transactionId: t.id },
+        ledgerAccount: { code: { in: ['4000', '5000'] } },
+      },
+    });
+    expect(pnl).toBe(0);
+    const g = (
+      await as(me, http().get(`/api/v1/savings-goals/${goal.id}`)).expect(200)
+    ).body.data;
+    expect(g.progress).toMatchObject({
+      savedAmount: '20000',
+      percentComplete: 20,
+    });
+  });
+
+  it('with an Idempotency-Key, a retry is recorded once; reuse with another payload is 409', async () => {
+    const { me, momo, goal, route } = await setup();
+    const key = crypto.randomUUID();
+    const first = await contribute(me, goal.id, route)
+      .set('Idempotency-Key', key)
+      .expect(201);
+    const concurrent = await Promise.all(
+      Array.from({ length: 3 }, () =>
+        contribute(me, goal.id, route).set('Idempotency-Key', key),
+      ),
+    );
+    for (const r of concurrent) expect(r.body.data).toEqual(first.body.data);
+    const res = await contribute(me, goal.id, { ...route, amount: '1' })
+      .set('Idempotency-Key', key)
+      .expect(409);
+    expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(await balance(me, momo)).toBe('80000');
+    expect(
+      await ctx.prisma.savingsContribution.count({
+        where: { savingsGoalId: goal.id },
+      }),
+    ).toBe(1);
+  });
+
+  it('without a key, each call is a new contribution', async () => {
+    const { me, goal, route } = await setup();
+    await contribute(me, goal.id, route).expect(201);
+    await contribute(me, goal.id, route).expect(201);
+    expect(
+      await ctx.prisma.savingsContribution.count({
+        where: { savingsGoalId: goal.id },
+      }),
+    ).toBe(2);
+  });
+
+  it('changes nothing if the transfer cannot be recorded', async () => {
+    const { me, momo, goal, route } = await setup();
+    await as(me, http().patch(`/api/v1/accounts/${momo}`))
+      .send({ isActive: false })
+      .expect(200);
+    const res = await contribute(me, goal.id, route).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNT_INACTIVE');
+    expect(
+      await ctx.prisma.savingsContribution.count({
+        where: { savingsGoalId: goal.id },
+      }),
+    ).toBe(0);
+  });
+
+  it('refuses archived goals (409) and a different currency (422)', async () => {
+    const { me, goal, route } = await setup();
+    const wrong = await contribute(me, goal.id, {
+      ...route,
+      currency: 'USD',
+    }).expect(422);
+    expect(wrong.body.error.code).toBe('ACCOUNT_CURRENCY_MISMATCH');
+    await as(me, http().post(`/api/v1/savings-goals/${goal.id}/archive`))
+      .send({})
+      .expect(200);
+    await contribute(me, goal.id, route).expect(409);
+  });
+
+  it('refuses moving money from an account to itself', async () => {
+    const { me, momo, goal } = await setup();
+    const res = await contribute(me, goal.id, {
+      sourceAccountId: momo,
+      destinationAccountId: momo,
+    });
+    expect([400, 422]).toContain(res.status);
+    expect(
+      await ctx.prisma.savingsContribution.count({
+        where: { savingsGoalId: goal.id },
+      }),
+    ).toBe(0);
+  });
+
+  it("cannot contribute to another user's goal, or with their accounts (404)", async () => {
+    const mine = await setup();
+    const theirs = await setup();
+    await contribute(mine.me, theirs.goal.id, mine.route).expect(404);
+    await contribute(mine.me, mine.goal.id, theirs.route).expect(404);
+    await contribute(mine.me, mine.goal.id, {
+      sourceAccountId: mine.momo,
+      destinationAccountId: theirs.savings,
+    }).expect(404);
+    expect(await balance(theirs.me, theirs.momo)).toBe('100000');
+    expect(await balance(mine.me, mine.momo)).toBe('100000');
+  });
+});

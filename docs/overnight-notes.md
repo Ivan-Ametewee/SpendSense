@@ -8,7 +8,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income) and 3.3 (commitments).** Every task is committed on `main` and pushed, with all checks green at the last full run: 244 unit, 18 e2e and 424 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments) and 3.4 (savings), plus the 1.2.24 reset check.** Every task is committed on `main` and pushed, with all checks green at the last full run: 249 unit, 18 e2e and 461 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -26,7 +26,7 @@ Nothing is left on a branch.
 **☕ Where to start (10 minutes):**
 1. Skim the Decisions below (CUSTOM frequency and the commitment anchor are the ones most worth a look).
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Next up: 3.4 savings goals, then 3.5 debts.
+3. Next up: 3.5 debts.
 
 **Phase 2 test coverage map (2.6.x):**
 
@@ -65,6 +65,12 @@ Nothing is left on a branch.
 | 3.3.7 Occurrence generation | ✅ | 496ad27 | + GET /scheduled-events |
 | 3.3.8 Commitment payment | ✅ | (this commit) | + migration (PAID ⇔ linked) |
 | 1.2.24 Initial migration (reset + re-migrate) | ✅ | (this commit) | `npm run db:verify-migrations` |
+| 3.4.1 Savings goal creation | ✅ | 490d2b1 | |
+| 3.4.2 Savings goal listing | ✅ | 1f37df3 | + GET by id |
+| 3.4.3 Savings goal updates | ✅ | 37dbde7 | |
+| 3.4.4 Savings goal archival | ✅ | d782014 | + status CHECK migration |
+| 3.4.5 Goal progress | ✅ | e89c848 | derived, not editable |
+| 3.4.6 Contributions | ✅ | (this commit) | recorded as transfers |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -134,6 +140,10 @@ Nothing is left on a branch.
 - **Occurrence generation:** 90 days ahead (the longest forecast horizon, architecture §10.4), at most 90 days back. It runs on create, on resume, and before `/scheduled-events` is listed, because background jobs only arrive in Phase 9.2, which should take this over. It's idempotent via the existing unique `(commitment_id, due_date)` index. It only extends past the latest existing occurrence, so editing a commitment never rewrites or duplicates occurrences already generated ("must not silently change", spec §11.7).
 - **Paused commitments** generate nothing new, but occurrences generated before the pause stay EXPECTED. Forecasting (Phase 5) should decide whether to skip them.
 - **Payment** mirrors the income receipt: row lock, repeat = same payment, optional Idempotency-Key. A new CHECK makes PAID ⇔ linked transaction, so an occurrence can't be paid twice (the transaction link is also unique). Paying a different amount is allowed; the occurrence keeps the planned amount and the transaction holds what was paid.
+- **Savings (3.4):** `POST/GET/PATCH /savings-goals`, `GET /savings-goals/:id`, `POST /savings-goals/:id/archive` (not in the spec; keeps the goal and its history), `POST /savings-goals/:id/contributions`. A migration restricts `status` to ACTIVE | ARCHIVED.
+- **Goal progress** (saved, remaining, whole percent rounded down and capped at 100, achieved) is computed on every read from contributions whose transfer is still POSTED. Reversing the transfer removes it from progress. It's never stored or editable. **Gap:** the plan also mentions "explicitly designated savings balances", but the schema has no goal-to-account link, so only contributions count. Linking a goal to a savings account would need a schema change. Your call.
+- **A contribution is always a transfer** between two of the user's accounts (never income or expense), recorded atomically with the contribution. Without an Idempotency-Key, each call is a new contribution (saving twice is legitimate); with one, retries are recorded once.
+- **The integration suite now takes about 25 minutes** against cloud Supabase (461 tests, mostly network round-trips from here to eu-west-1). I run it every few tasks and before schema changes; per task I run only the affected specs. Worth considering later: a local Postgres for CI, or running spec files in parallel against separate users (they are already isolated per user).
 
 ## Task log
 

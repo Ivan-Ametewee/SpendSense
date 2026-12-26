@@ -284,68 +284,78 @@ export class TransactionsService {
     input: CreateTransferDto,
     idempotencyKey?: string,
   ): Promise<TransferView> {
-    const amount = BigInt(input.amount);
-    const write = async (tx: DbClient): Promise<TransferView> => {
-      const source = await this.usableAccount(
-        tx,
-        userId,
-        input.sourceAccountId,
-        input.currency,
-        'sourceAccountId',
-      );
-      const destination = await this.usableAccount(
-        tx,
-        userId,
-        input.destinationAccountId,
-        input.currency,
-        'destinationAccountId',
-      );
-      let lines: RawJournalLine[];
-      try {
-        lines = transferLines({
-          amount,
-          currency: input.currency,
-          sourceLedgerId: source.ledgerId,
-          destinationLedgerId: destination.ledgerId,
-        });
-      } catch (error) {
-        throw toAppException(error);
-      }
-      const transaction = await tx.transaction.create({
-        data: {
-          userId,
-          accountId: source.id,
-          destinationAccountId: destination.id,
-          type: 'TRANSFER',
-          status: 'POSTED',
-          source: 'MANUAL',
-          amount,
-          currency: input.currency,
-          description: input.description ?? null,
-          transactionDate: new Date(input.transactionDate),
-          transferGroupId: crypto.randomUUID(),
-          idempotencyKey: idempotencyKey ?? null,
-        },
-      });
-      await this.postEntry(tx, userId, transaction.id, lines, input);
-      return {
-        transferGroupId: transaction.transferGroupId!,
-        transactionId: transaction.id,
-        sourceAccountId: transaction.accountId,
-        destinationAccountId: transaction.destinationAccountId!,
-        amount: transaction.amount.toString(),
-        currency: transaction.currency,
-        status: transaction.status,
-        transactionDate: transaction.transactionDate,
-      };
-    };
     return this.once(
       userId,
       idempotencyKey,
       'transactions.transfer',
       input,
-      write,
+      (tx) => this.createTransferWithin(tx, userId, input, idempotencyKey),
     );
+  }
+
+  /**
+   * Records and posts a transfer inside the caller's database transaction
+   * (for workflows such as savings contributions).
+   */
+  async createTransferWithin(
+    tx: DbClient,
+    userId: string,
+    input: CreateTransferDto,
+    idempotencyKey?: string,
+  ): Promise<TransferView> {
+    const amount = BigInt(input.amount);
+    const source = await this.usableAccount(
+      tx,
+      userId,
+      input.sourceAccountId,
+      input.currency,
+      'sourceAccountId',
+    );
+    const destination = await this.usableAccount(
+      tx,
+      userId,
+      input.destinationAccountId,
+      input.currency,
+      'destinationAccountId',
+    );
+    let lines: RawJournalLine[];
+    try {
+      lines = transferLines({
+        amount,
+        currency: input.currency,
+        sourceLedgerId: source.ledgerId,
+        destinationLedgerId: destination.ledgerId,
+      });
+    } catch (error) {
+      throw toAppException(error);
+    }
+    const transaction = await tx.transaction.create({
+      data: {
+        userId,
+        accountId: source.id,
+        destinationAccountId: destination.id,
+        type: 'TRANSFER',
+        status: 'POSTED',
+        source: 'MANUAL',
+        amount,
+        currency: input.currency,
+        description: input.description ?? null,
+        transactionDate: new Date(input.transactionDate),
+        transferGroupId: crypto.randomUUID(),
+        idempotencyKey: idempotencyKey ?? null,
+      },
+    });
+    await this.postEntry(tx, userId, transaction.id, lines, input);
+    return {
+      transferGroupId: transaction.transferGroupId!,
+      transactionId: transaction.id,
+      sourceAccountId: transaction.accountId,
+      destinationAccountId: transaction.destinationAccountId!,
+      amount: transaction.amount.toString(),
+      currency: transaction.currency,
+      status: transaction.status,
+      transactionDate: transaction.transactionDate,
+    };
   }
 
   /**

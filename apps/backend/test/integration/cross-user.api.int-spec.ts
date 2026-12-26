@@ -294,4 +294,63 @@ describe('Cross-user access', () => {
     });
     expect([plan.status, plan.amount]).toEqual(['ACTIVE', 1000n]);
   });
+
+  it("cannot read or act on another user's savings goals", async () => {
+    const asBob = (r: request.Test) =>
+      r.set('Authorization', `Bearer ${bob.token}`);
+    const goal = (
+      await asBob(request(server()).post('/api/v1/savings-goals'))
+        .send({ name: 'Fund', targetAmount: '1000', currency: 'GHS' })
+        .expect(201)
+    ).body.data;
+    const mine = async (name: string) =>
+      (
+        await asAlice(request(server()).post('/api/v1/accounts'))
+          .send({
+            name,
+            accountType: 'CASH',
+            currency: 'GHS',
+            openingBalance: '5000',
+          })
+          .expect(201)
+      ).body.data.id as string;
+    const [a, b] = [await mine('A'), await mine('B')];
+
+    await asAlice(
+      request(server()).get(`/api/v1/savings-goals/${goal.id}`),
+    ).expect(404);
+    const listed = await asAlice(
+      request(server()).get('/api/v1/savings-goals'),
+    ).expect(200);
+    expect(listed.body.data.map((x: { id: string }) => x.id)).not.toContain(
+      goal.id,
+    );
+    await asAlice(request(server()).patch(`/api/v1/savings-goals/${goal.id}`))
+      .send({ name: 'Mine' })
+      .expect(404);
+    await asAlice(
+      request(server()).post(`/api/v1/savings-goals/${goal.id}/archive`),
+    )
+      .send({})
+      .expect(404);
+    await asAlice(
+      request(server()).post(`/api/v1/savings-goals/${goal.id}/contributions`),
+    )
+      .send({
+        amount: '100',
+        currency: 'GHS',
+        sourceAccountId: a,
+        destinationAccountId: b,
+      })
+      .expect(404);
+    const now = await ctx.prisma.savingsGoal.findUniqueOrThrow({
+      where: { id: goal.id },
+    });
+    expect([now.name, now.status]).toEqual(['Fund', 'ACTIVE']);
+    expect(
+      await ctx.prisma.savingsContribution.count({
+        where: { savingsGoalId: goal.id },
+      }),
+    ).toBe(0);
+  });
 });
