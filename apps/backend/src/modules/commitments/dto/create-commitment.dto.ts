@@ -12,8 +12,19 @@ import {
 import { IsDateOnly } from '../../../common/validation/date-only.js';
 import { CommitmentPriority } from '../../../generated/prisma/enums.js';
 
-/** Frequencies the scheduler supports. */
-export const SUPPORTED_FREQUENCIES = ['ONE_TIME'] as const;
+/**
+ * Frequencies the scheduler supports. CUSTOM is refused: the schema has no
+ * field to describe a custom rule, so its dates could not be calculated.
+ */
+export const SUPPORTED_FREQUENCIES = [
+  'ONE_TIME',
+  'DAILY',
+  'WEEKLY',
+  'BIWEEKLY',
+  'MONTHLY',
+  'QUARTERLY',
+  'YEARLY',
+] as const;
 export type SupportedFrequency = (typeof SUPPORTED_FREQUENCIES)[number];
 
 const trim = ({ value }: { value: unknown }) =>

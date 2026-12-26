@@ -112,3 +112,38 @@ describe('POST /api/v1/commitments: one-time (Task 3.3.1)', () => {
     }).expect(404);
   });
 });
+
+describe('POST /api/v1/commitments: recurring (Task 3.3.2)', () => {
+  it.each(['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY'])(
+    'creates a %s commitment anchored on its first due date',
+    async (frequency) => {
+      const me = await userWithProfile();
+      const res = await createCommitment(me, {
+        name: 'Rent',
+        amount: '120000',
+        frequency,
+        nextDueDate: '2027-01-31',
+      }).expect(201);
+      expect(res.body.data).toMatchObject({
+        frequency,
+        status: 'ACTIVE',
+        nextDueDate: '2027-01-31',
+      });
+    },
+  );
+
+  it('does not generate occurrences or transactions on creation', async () => {
+    const me = await userWithProfile();
+    await createCommitment(me, {
+      name: 'Rent',
+      amount: '120000',
+      frequency: 'MONTHLY',
+    }).expect(201);
+    expect(
+      await ctx.prisma.scheduledEvent.count({ where: { userId: me.id } }),
+    ).toBe(0);
+    expect(
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+    ).toBe(0);
+  });
+});
