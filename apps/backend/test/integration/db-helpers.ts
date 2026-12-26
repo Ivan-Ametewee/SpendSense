@@ -1,0 +1,37 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '../../src/generated/prisma/client.js';
+
+export type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
+
+class Rollback extends Error {}
+
+export function createTestClient(): PrismaClient {
+  const connectionString = process.env['DATABASE_URL'];
+  if (!connectionString) throw new Error('DATABASE_URL is not set (.env)');
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+}
+
+/** Runs `fn` in a transaction that is always rolled back. */
+export async function withRollback(
+  prisma: PrismaClient,
+  fn: (tx: Tx) => Promise<void>,
+): Promise<void> {
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        await fn(tx);
+        throw new Rollback();
+      },
+      { timeout: 20000 },
+    );
+  } catch (error) {
+    if (!(error instanceof Rollback)) throw error;
+  }
+}
+
+export function createUser(tx: Tx, overrides: { email?: string } = {}) {
+  return tx.user.create({
+    data: { email: overrides.email ?? `test-${randomUUID()}@example.com` },
+  });
+}

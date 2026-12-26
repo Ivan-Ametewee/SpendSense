@@ -1,4 +1,6 @@
 // SpendSense AI database schema. See database-schema.md.
+// Conventions: money = BigInt minor units; timestamps = @db.Timestamptz(3);
+// date-only values = @db.Date; every table gets RLS enabled in its migration.
 
 generator client {
   provider = "prisma-client"
@@ -7,4 +9,21 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+
+/// Application user. `id` equals the Supabase Auth user UUID.
+model User {
+  id        String  @id @default(uuid()) @db.Uuid
+  email     String  @unique
+  fullName  String? @map("full_name")
+  avatarUrl String? @map("avatar_url")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("users")
 }
