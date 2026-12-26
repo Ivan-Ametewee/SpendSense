@@ -556,3 +556,56 @@ describe('Financial overview service (Task 4.3.1)', () => {
     expect(o.dataFreshness).toBe('CURRENT');
   });
 });
+
+describe('GET /api/v1/financial-overview (Task 4.3.2)', () => {
+  it('returns the spec 15.1 shape with money as strings', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '250000');
+    await account(me, 'SAVINGS', '50000');
+    await record(me, bank, 'INCOME', '500000', new Date().toISOString());
+    await record(me, bank, 'EXPENSE', '350000', new Date().toISOString());
+    const res = await as(me, http().get('/api/v1/financial-overview')).expect(
+      200,
+    );
+    expect(res.body).toEqual({
+      success: true,
+      data: {
+        currency: 'GHS',
+        totalLiquidAssets: '400000',
+        totalSavings: '50000',
+        totalLiabilities: '0',
+        moneyOwedToYou: '0',
+        netWorth: '450000',
+        upcomingObligations: '0',
+        availableFunds: '400000',
+        safetyBuffer: '0',
+        incomeThisMonth: '500000',
+        expensesThisMonth: '350000',
+        otherCurrencies: [],
+        obligationsUntil: day(30),
+        basis: expect.objectContaining({
+          totalLiquidAssets: 'ACTUAL',
+          upcomingObligations: 'PLANNED',
+        }),
+        asOf: expect.any(String),
+        dataFreshness: 'CURRENT',
+      },
+    });
+  });
+
+  it('works for a new user with nothing recorded', async () => {
+    const me = await userWithProfile();
+    const res = await as(me, http().get('/api/v1/financial-overview')).expect(
+      200,
+    );
+    expect(res.body.data).toMatchObject({
+      netWorth: '0',
+      availableFunds: '0',
+      currency: 'GHS',
+    });
+  });
+
+  it('requires authentication', async () => {
+    await http().get('/api/v1/financial-overview').expect(401);
+  });
+});
