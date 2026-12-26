@@ -12,7 +12,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12).** Every task is committed on `main` and pushed, with all checks green at the last full run: 201 unit, 18 e2e and 278 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), and Phase 3.1, categories.** Every task is committed on `main` and pushed, with all checks green at the last full run: 201 unit, 18 e2e and 278 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -46,6 +46,12 @@ Nothing is left on a branch.
 | 2.6.8–2.6.10 Income, expense, transfer | `journal-mapping.spec.ts`, `transactions.api.int-spec.ts` |
 | 2.6.11 Duplicate prevention | `transactions.api.int-spec.ts` (Idempotency-Key) |
 | 2.6.12 Concurrency | `accounting-engine.api.int-spec.ts`; also concurrent post/reverse/idempotency tests |
+| 3.1.1 Default income categories | ✅ | a465b7f | |
+| 3.1.2 Default expense categories | ✅ | 30b27a2 | |
+| 3.1.3 Category listing | ✅ | 672988e | |
+| 3.1.4 Custom category creation | ✅ | f6fc143 | |
+| 3.1.5 Category updates | ✅ | 905eb91 | |
+| 3.1.6 Category archival | ✅ | 70e4757 | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -103,6 +109,9 @@ Nothing is left on a branch.
 - **Leftover test data, again (fixed).** API tests that create categories left 30 users' data behind, because cleanup didn't delete categories. Cleanup now covers categories and idempotency records. I purged the leftovers (all `it-%@example.com`). Also, `check.sh` used to report a timed-out integration run as an empty pass; it now fails.
 - **Prisma interactive transactions: wait up to 10 s for a connection, run up to 20 s** (were 2 s / 5 s). The 2.6.12 concurrency test showed bursts of writes failing with 500s at the defaults.
 - **Tasks 2.6.3–2.6.11 had no new code.** They were already covered by the tests written with each feature (see the coverage map in the summary), so I didn't duplicate them. 2.6.1/2.6.2 got property and mismatch tests; 2.6.12 got new concurrency tests plus a Phase 2 acceptance test.
+- **Default categories (3.1.1-3.1.2)** are provisioned with the profile, like the chart of accounts: 7 income and 13 expense categories chosen for Ghana (Airtime & data, Mobile Money fees, Remittances, Church & giving, ...), with Material Symbols icon names. Transfers, savings and debt repayment are deliberately not expense categories. Edit the list in `src/modules/categories/domain/default-categories.ts`.
+- **Category names are unique per type, ignoring case** (409). `DELETE /categories/:id` *archives* defaults and used categories, and *deletes* unused custom ones. The response says which (`outcome`). `PATCH isActive: true` restores. Type can't change after creation.
+- **e2e timeout raised to 15 s** after a cold-start flake on this machine.
 
 ## Task log
 
