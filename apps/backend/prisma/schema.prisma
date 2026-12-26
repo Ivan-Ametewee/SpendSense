@@ -901,6 +901,8 @@ model Forecast {
   version       Int    @default(1)
   /// Version of the forecasting engine that produced it.
   engineVersion String @map("engine_version")
+  /// The assumptions it was calculated with (ForecastAssumptions as JSON).
+  assumptions   Json   @default("{}")
 
   currency String @db.VarChar(3)
 
