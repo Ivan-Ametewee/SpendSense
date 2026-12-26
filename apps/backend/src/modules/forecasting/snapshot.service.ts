@@ -11,6 +11,7 @@ import {
   OccurrenceGeneratorService,
   today,
 } from '../commitments/occurrence-generator.service.js';
+import { OPEN_STATUSES as OPEN_INCOME_STATUSES } from '../income/expected-income.service.js';
 import { FinancialOverviewService } from '../overview/financial-overview.service.js';
 import { LIQUID_ACCOUNT_TYPES } from '../overview/financial-summary.service.js';
 import { FORECAST_HORIZONS } from './domain/forecast-input.js';
@@ -49,11 +50,12 @@ export class SnapshotService {
     const until = new Date(
       today(now).getTime() + SNAPSHOT_HORIZON_DAYS * DAY_MS,
     );
-    const [prefs, position, accounts, commitments] = await Promise.all([
+    const [prefs, position, accounts, commitments, income] = await Promise.all([
       this.prisma.userPreference.findUnique({ where: { userId } }),
       this.overview.overview(userId, { now }),
       this.liquidAccounts(userId, currency, this.prisma),
       this.commitmentEvents(userId, currency, until, this.prisma),
+      this.incomeEvents(userId, currency, until, this.prisma),
     ]);
     const figures = [position.primary, ...position.otherCurrencies].find(
       (f) => f.currency === currency,
@@ -72,9 +74,14 @@ export class SnapshotService {
         sourceVersion: 'unversioned',
         calculationVersion: SNAPSHOT_CALCULATION_VERSION,
         accounts: { create: accounts },
-        events: { create: commitments },
+        events: { create: [...commitments, ...income] },
       },
-      include: { accounts: true, events: true },
+      include: {
+        accounts: true,
+        events: {
+          orderBy: [{ eventDate: 'asc' }, { eventType: 'asc' }, { id: 'asc' }],
+        },
+      },
     });
   }
 
@@ -142,6 +149,46 @@ export class SnapshotService {
       status: e.status,
       confidence: null,
       sourceId: e.id,
+    }));
+  }
+
+  /**
+   * Expected income not yet received or cancelled, due by `until` (overdue
+   * included), with the user's confidence (Task 5.2.4). CONFIRMED income
+   * is CONFIRMED_INCOME, the rest EXPECTED_INCOME. Nothing is assumed
+   * certain here: the forecast's assumptions decide what counts.
+   */
+  private async incomeEvents(
+    userId: string,
+    currency: string,
+    until: Date,
+    db: DbClient,
+  ): Promise<SnapshotEventData[]> {
+    const incomes = await db.expectedIncome.findMany({
+      where: {
+        userId,
+        currency,
+        status: { in: [...OPEN_INCOME_STATUSES] },
+        expectedDate: { lte: until },
+      },
+      select: {
+        id: true,
+        amount: true,
+        expectedDate: true,
+        status: true,
+        confidence: true,
+      },
+      orderBy: [{ expectedDate: 'asc' }, { id: 'asc' }],
+    });
+    return incomes.map((i) => ({
+      eventType:
+        i.status === 'CONFIRMED' ? 'CONFIRMED_INCOME' : 'EXPECTED_INCOME',
+      amount: i.amount,
+      currency,
+      eventDate: i.expectedDate,
+      status: i.status,
+      confidence: i.confidence,
+      sourceId: i.id,
     }));
   }
 }

@@ -183,3 +183,52 @@ describe('Snapshot commitments (Task 5.2.3)', () => {
     expect(ofType(s, 'COMMITMENT')).toHaveLength(3); // days 10, ~40, ~70; the 4th (98+) is beyond
   });
 });
+
+describe('Snapshot expected income (Task 5.2.4)', () => {
+  it('captures open expected income with its confidence, never received or cancelled', async () => {
+    const { me, post, account } = await user();
+    const bank = await account('BANK', '1000');
+    const expect_ = (amount: string, due: number, extra: object = {}) =>
+      post('/api/v1/expected-income', {
+        amount,
+        currency: 'GHS',
+        expectedDate: day(due),
+        ...extra,
+      });
+    const salary = await expect_('500000', 10, { confidence: 'HIGH' });
+    await expect_('80000', 4, { confidence: 'LOW' });
+    await expect_('60000', -3); // overdue, MEDIUM by default
+    const confirmed = await expect_('20000', 6, { confidence: 'HIGH' });
+    await as(me, http().patch(`/api/v1/expected-income/${confirmed.id}`))
+      .send({ status: 'CONFIRMED' })
+      .expect(200);
+    const received = await expect_('11000', 2);
+    await post(`/api/v1/expected-income/${received.id}/receive`, {
+      accountId: bank,
+    });
+    const cancelled = await expect_('12000', 2);
+    await post(`/api/v1/expected-income/${cancelled.id}/cancel`, {});
+    await expect_('13000', 95);
+
+    const s = await snapshots.create(me.id, 'GHS');
+    const income = ofType(
+      s,
+      'EXPECTED_INCOME',
+      'CONFIRMED_INCOME',
+    ) as typeof s.events;
+    expect(
+      income.map((e) => [
+        e.eventType,
+        e.amount,
+        e.confidence,
+        e.eventDate.toISOString().slice(0, 10),
+      ]),
+    ).toEqual([
+      ['EXPECTED_INCOME', 60000n, 'MEDIUM', day(-3)],
+      ['EXPECTED_INCOME', 80000n, 'LOW', day(4)],
+      ['CONFIRMED_INCOME', 20000n, 'HIGH', day(6)],
+      ['EXPECTED_INCOME', 500000n, 'HIGH', day(10)],
+    ]);
+    expect(income[3].sourceId).toBe(salary.id);
+  });
+});
