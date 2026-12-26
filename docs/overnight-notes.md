@@ -24,7 +24,7 @@ What exists now (all behind Supabase auth, scoped to the caller):
 Nothing is left on a branch.
 
 **☕ Where to start (10 minutes):**
-1. Answer the Questions above. The only open one is 1.2.24.
+1. Skim the Decisions below (CUSTOM frequency and the commitment anchor are the ones most worth a look).
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
 3. Next up is Phase 3 (categories, income, commitments). `POST /transactions` already accepts `categoryId`, but the categories API arrives in 3.1.
 
@@ -166,7 +166,6 @@ Nothing is left on a branch.
 | 1.2.21 AuditLog | ✅ | 7272b84 | Append-only trigger |
 | 1.2.22 IdempotencyRecord | ✅ | 1602884 | Not in the schema doc; designed from the API spec's idempotency rules |
 | 1.2.23 Indexes | ✅ | ece97d6 | Schema tests: every FK indexed, every table has RLS |
-| 1.2.24 Initial migration | ⚠️ half done | (none) | Applies cleanly from empty (shadow DB). The reset re-check needs your OK; see Questions |
 | 1.3.1 Supabase JWT verification | ✅ | 24bcc68 | |
 | 1.3.2 Auth guard | ✅ | 07bee37 | |
 | 1.3.3 Current-user decorator | ✅ | 6b81d57 | |
