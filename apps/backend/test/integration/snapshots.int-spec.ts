@@ -71,3 +71,44 @@ describe('Snapshot creation (Task 5.2.1)', () => {
     });
   });
 });
+
+describe('Snapshot account balances (Task 5.2.2)', () => {
+  it('captures each liquid account balance from the ledger, and nothing else', async () => {
+    const { me, post, account } = await user();
+    const bank = await account('BANK', '250000');
+    const momo = await account('MOBILE_MONEY', '30000');
+    await account('SAVINGS', '90000');
+    await account('OTHER', '5000');
+    await post('/api/v1/transactions', {
+      accountId: momo,
+      type: 'EXPENSE',
+      amount: '12000',
+      currency: 'GHS',
+      transactionDate: new Date().toISOString(),
+    });
+    const s = await snapshots.create(me.id, 'GHS');
+    const byId = (a: { accountId: string }, b: { accountId: string }) =>
+      a.accountId.localeCompare(b.accountId);
+    expect(
+      s.accounts
+        .map(({ accountId, balance, currency }) => ({
+          accountId,
+          balance,
+          currency,
+        }))
+        .sort(byId),
+    ).toEqual(
+      [
+        { accountId: bank, balance: 250000n, currency: 'GHS' },
+        { accountId: momo, balance: 18000n, currency: 'GHS' },
+      ].sort(byId),
+    );
+    expect(s.totalLiquidAssets).toBe(268000n);
+  });
+
+  it('a user without accounts gets an empty snapshot', async () => {
+    const { me } = await user();
+    const s = await snapshots.create(me.id, 'GHS');
+    expect([s.accounts, s.totalLiquidAssets]).toEqual([[], 0n]);
+  });
+});

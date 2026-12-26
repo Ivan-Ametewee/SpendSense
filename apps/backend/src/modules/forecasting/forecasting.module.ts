@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccountingModule } from '../accounting/accounting.module.js';
 import { OverviewModule } from '../overview/overview.module.js';
 import { SnapshotService } from './snapshot.service.js';
 
@@ -7,7 +8,7 @@ import { SnapshotService } from './snapshot.service.js';
  * ledger balances and explicitly identified future events, never from AI.
  */
 @Module({
-  imports: [OverviewModule],
+  imports: [AccountingModule, OverviewModule],
   providers: [SnapshotService],
   exports: [SnapshotService],
 })
