@@ -12,7 +12,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), and Phase 3.1, categories.** Every task is committed on `main` and pushed, with all checks green at the last full run: 201 unit, 18 e2e and 278 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories) and 3.2 (income).** Every task is committed on `main` and pushed, with all checks green at the last full run: 201 unit, 18 e2e and 278 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -52,6 +52,14 @@ Nothing is left on a branch.
 | 3.1.4 Custom category creation | ✅ | f6fc143 | |
 | 3.1.5 Category updates | ✅ | 905eb91 | |
 | 3.1.6 Category archival | ✅ | 70e4757 | |
+| 3.2.1 Income source DTO | ✅ | b012b94 | Model existed (1.2.10) |
+| 3.2.2 Income source creation | ✅ | 79adb88 | |
+| 3.2.3 Income source listing | ✅ | a7a0896 | + GET by id |
+| 3.2.4 Expected income creation | ✅ | 382464e | |
+| 3.2.5 Expected income updates | ✅ | b2f81cf | |
+| 3.2.6 Expected income cancellation | ✅ | 40ab312 | |
+| 3.2.7 Expected income listing | ✅ | ed3c643 | |
+| 3.2.8 Receipt workflow | ✅ | 18bea73 | + migration |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -112,6 +120,9 @@ Nothing is left on a branch.
 - **Default categories (3.1.1-3.1.2)** are provisioned with the profile, like the chart of accounts: 7 income and 13 expense categories chosen for Ghana (Airtime & data, Mobile Money fees, Remittances, Church & giving, ...), with Material Symbols icon names. Transfers, savings and debt repayment are deliberately not expense categories. Edit the list in `src/modules/categories/domain/default-categories.ts`.
 - **Category names are unique per type, ignoring case** (409). `DELETE /categories/:id` *archives* defaults and used categories, and *deletes* unused custom ones. The response says which (`outcome`). `PATCH isActive: true` restores. Type can't change after creation.
 - **e2e timeout raised to 15 s** after a cold-start flake on this machine.
+- **Income (3.2):** `POST/GET /income`, `GET /income/:id`; `POST/GET/PATCH /expected-income`; `POST /expected-income/:id/cancel` (not in the spec; keeps the record as CANCELLED); `POST /expected-income/:id/receive`. **Gap:** income-source update/archive (spec §9.4–9.5) has no task yet, so it isn't built. Easy to add when you want it.
+- **Expected income never touches the ledger.** Receipt creates a normal posted INCOME transaction (default description: the source's name) and links it. I added `expected_income.received_amount` and `received_transaction_id` so both amounts are kept, as the spec requires. A CHECK guarantees RECEIVED ⇔ linked receipt. Receipt is idempotent (repeat = same receipt) and row-locked against concurrent confirmations.
+- **Migration tooling note:** `prisma migrate dev` refuses to confirm data-loss/unique-index warnings non-interactively. For such migrations I generate the SQL with `prisma migrate diff --from-config-datasource --to-schema` and apply it with `migrate deploy`, then confirm there's no drift.
 
 ## Task log
 
