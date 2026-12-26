@@ -111,3 +111,60 @@ describe('POST /api/v1/users/me', () => {
     ).toEqual(['avatarUrl', 'fullName']);
   });
 });
+
+describe('PATCH /api/v1/users/me', () => {
+  const patch = (token: string, body: object) =>
+    request(ctx.app.getHttpServer())
+      .patch('/api/v1/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send(body);
+
+  it('updates permitted profile fields', async () => {
+    const me = await ctx.newUser();
+    await ctx.prisma.user.create({
+      data: { id: me.id, email: me.email, fullName: 'Old' },
+    });
+    const res = await patch(me.token, {
+      fullName: 'Ivan',
+      avatarUrl: 'https://cdn.example.com/a.png',
+    }).expect(200);
+    expect(res.body.data).toMatchObject({
+      fullName: 'Ivan',
+      avatarUrl: 'https://cdn.example.com/a.png',
+    });
+    const cleared = await patch(me.token, { avatarUrl: null }).expect(200);
+    expect(cleared.body.data).toMatchObject({
+      fullName: 'Ivan',
+      avatarUrl: null,
+    });
+  });
+
+  it('only ever changes the caller’s own profile', async () => {
+    const me = await ctx.newUser();
+    const other = await ctx.newUser();
+    await ctx.prisma.user.createMany({
+      data: [
+        { id: me.id, email: me.email },
+        { id: other.id, email: other.email, fullName: 'Other' },
+      ],
+    });
+    await patch(me.token, { id: other.id, fullName: 'Hacked' }).expect(400);
+    await patch(me.token, { fullName: 'Mine' }).expect(200);
+    const untouched = await ctx.prisma.user.findUniqueOrThrow({
+      where: { id: other.id },
+    });
+    expect(untouched.fullName).toBe('Other');
+  });
+
+  it('rejects non-editable fields such as email', async () => {
+    const me = await ctx.newUser();
+    await ctx.prisma.user.create({ data: { id: me.id, email: me.email } });
+    await patch(me.token, { email: 'new@example.com' }).expect(400);
+  });
+
+  it('returns 404 when the profile does not exist', async () => {
+    const me = await ctx.newUser();
+    const res = await patch(me.token, { fullName: 'X' }).expect(404);
+    expect(res.body.error.code).toBe('RESOURCE_NOT_FOUND');
+  });
+});

@@ -5,6 +5,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { SupabaseIdentity } from '../auth/supabase-jwt.verifier.js';
 import type { CreateProfileDto } from './dto/create-profile.dto.js';
+import type { UpdateProfileDto } from './dto/update-profile.dto.js';
 
 export interface UserProfile {
   id: string;
@@ -32,14 +33,33 @@ export class UsersService {
       where: { id: userId },
       select: PROFILE_FIELDS,
     });
-    if (!profile) {
-      throw new AppException(
-        ErrorCode.RESOURCE_NOT_FOUND,
-        'Your profile has not been set up yet.',
-        HttpStatus.NOT_FOUND,
-      );
-    }
+    if (!profile) throw profileNotFound();
     return profile;
+  }
+
+  /** Updates only the caller's own row, and only allowlisted fields. */
+  async updateProfile(
+    userId: string,
+    input: UpdateProfileDto,
+  ): Promise<UserProfile> {
+    const data: Prisma.UserUpdateInput = {};
+    if (input.fullName !== undefined) data.fullName = input.fullName;
+    if (input.avatarUrl !== undefined) data.avatarUrl = input.avatarUrl;
+    try {
+      return await this.prisma.user.update({
+        where: { id: userId },
+        data,
+        select: PROFILE_FIELDS,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw profileNotFound();
+      }
+      throw error;
+    }
   }
 
   /**
@@ -82,4 +102,12 @@ export class UsersService {
       throw error;
     }
   }
+}
+
+function profileNotFound() {
+  return new AppException(
+    ErrorCode.RESOURCE_NOT_FOUND,
+    'Your profile has not been set up yet.',
+    HttpStatus.NOT_FOUND,
+  );
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post } from '@nestjs/common';
 import {
   CurrentUser,
   CurrentUserId,
@@ -6,6 +6,7 @@ import {
 import { ok } from '../../common/http/api-response.js';
 import type { SupabaseIdentity } from '../auth/supabase-jwt.verifier.js';
 import { CreateProfileDto } from './dto/create-profile.dto.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { UsersService } from './users.service.js';
 
 @Controller('users')
@@ -25,5 +26,13 @@ export class UsersController {
     @Body() body: CreateProfileDto,
   ) {
     return ok(await this.users.createProfile(identity, body));
+  }
+
+  @Patch('me')
+  async update(
+    @CurrentUserId() userId: string,
+    @Body() body: UpdateProfileDto,
+  ) {
+    return ok(await this.users.updateProfile(userId, body));
   }
 }
