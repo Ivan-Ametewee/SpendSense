@@ -159,6 +159,13 @@ enum ForecastStatus {
   STALE
 }
 
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+  TOOL
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -188,6 +195,7 @@ model User {
   scenarios       Scenario[]
   snapshots       FinancialSnapshot[]
   forecasts       Forecast[]
+  conversations   Conversation[]
 
   @@map("users")
 }
@@ -874,4 +882,50 @@ model ForecastPoint {
   /// Also serves as the (forecastId, pointDate) lookup index.
   @@unique([forecastId, pointDate])
   @@map("forecast_points")
+}
+
+// ---------------------------------------------------------------------------
+// AI coach
+// ---------------------------------------------------------------------------
+
+/// An AI coach chat thread. Never store API keys, auth tokens or
+/// unnecessary sensitive financial details in conversations.
+model Conversation {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  title String?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User        @relation(fields: [userId], references: [id])
+  messages AIMessage[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("conversations")
+}
+
+/// One message in a conversation; read in `createdAt` order.
+model AIMessage {
+  id String @id @default(uuid()) @db.Uuid
+
+  conversationId String @map("conversation_id") @db.Uuid
+
+  role MessageRole
+
+  content String
+
+  intent         String?
+  structuredData Json?   @map("structured_data")
+
+  model      String?
+  tokenUsage Json?   @map("token_usage")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
 }
