@@ -113,6 +113,15 @@ export class FinancialSummaryService {
     );
   }
 
+  /**
+   * Savings balance (Task 4.1.5): the balances of the user's savings
+   * accounts. Goal progress is not added on top: contributions are transfers
+   * into these same accounts, so adding them would count the money twice.
+   */
+  savingsBalance(userId: string, db: DbClient = this.prisma) {
+    return this.accountBalances(userId, ['SAVINGS'], db);
+  }
+
   /** Sum of the ledger balances of the user's accounts of these types. */
   protected async accountBalances(
     userId: string,

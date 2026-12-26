@@ -296,3 +296,33 @@ describe('Net cash flow (Task 4.1.4)', () => {
     });
   });
 });
+
+describe('Savings balance (Task 4.1.5)', () => {
+  it('sums savings accounts, counting goal contributions once', async () => {
+    const me = await userWithProfile();
+    const momo = await account(me, 'MOBILE_MONEY', '100000');
+    const savings = await account(me, 'SAVINGS', '30000');
+    await account(me, 'SAVINGS', '5000');
+    const goal = (
+      await as(me, http().post('/api/v1/savings-goals'))
+        .send({ name: 'Fund', targetAmount: '100000', currency: 'GHS' })
+        .expect(201)
+    ).body.data;
+    await as(me, http().post(`/api/v1/savings-goals/${goal.id}/contributions`))
+      .send({
+        amount: '20000',
+        currency: 'GHS',
+        sourceAccountId: momo,
+        destinationAccountId: savings,
+      })
+      .expect(201);
+    expect(plain(await summary.savingsBalance(me.id))).toEqual({ GHS: 55000n });
+    expect(plain(await summary.liquidBalance(me.id))).toEqual({ GHS: 80000n });
+  });
+
+  it('is empty without savings accounts', async () => {
+    const me = await userWithProfile();
+    await account(me, 'BANK', '1000');
+    expect(plain(await summary.savingsBalance(me.id))).toEqual({});
+  });
+});
