@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { JournalEntryStatus } from '../../generated/prisma/enums.js';
 import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
@@ -20,6 +21,19 @@ import type {
   CreateTransferDto,
 } from './dto/create-transaction.dto.js';
 import { toTransactionView, type TransactionView } from './transaction.view.js';
+
+export interface TransactionDetailView extends TransactionView {
+  /** How the ledger currently reflects this transaction. */
+  accounting: {
+    journalEntryId: string | null;
+    status: JournalEntryStatus | 'NOT_POSTED';
+    postedAt: Date | null;
+    /** Set once this transaction has been reversed. */
+    reversedByTransactionId: string | null;
+    /** Set on a reversal: the transaction it reverses. */
+    reversalOfTransactionId: string | null;
+  };
+}
 
 export interface TransferView {
   transferGroupId: string;
@@ -191,6 +205,37 @@ export class TransactionsService {
       input,
       write,
     );
+  }
+
+  /** One of the user's transactions with its accounting status (§8.3). */
+  async get(
+    userId: string,
+    transactionId: string,
+  ): Promise<TransactionDetailView> {
+    const t = await this.prisma.transaction.findFirst({
+      where: { id: transactionId, userId },
+      include: {
+        journalEntry: { select: { id: true, status: true, postedAt: true } },
+        reversalOf: { select: { id: true } },
+      },
+    });
+    if (!t) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that record.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return {
+      ...toTransactionView(t),
+      accounting: {
+        journalEntryId: t.journalEntry?.id ?? null,
+        status: t.journalEntry?.status ?? 'NOT_POSTED',
+        postedAt: t.journalEntry?.postedAt ?? null,
+        reversedByTransactionId: t.reversedById,
+        reversalOfTransactionId: t.reversalOf?.id ?? null,
+      },
+    };
   }
 
   private async postEntry(

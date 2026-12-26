@@ -385,3 +385,58 @@ describe('Idempotency-Key', () => {
       .expect(400);
   });
 });
+
+describe('GET /api/v1/transactions/:transactionId', () => {
+  it('returns the transaction and its accounting status', async () => {
+    const { me, momo } = await setup();
+    const created = (
+      await record(me, {
+        accountId: momo,
+        type: 'EXPENSE',
+        amount: '15000',
+      }).expect(201)
+    ).body.data;
+    const res = await as(
+      me,
+      http().get(`/api/v1/transactions/${created.id}`),
+    ).expect(200);
+    const entry = await entryFor(created.id);
+    expect(res.body.data).toEqual({
+      ...created,
+      accounting: {
+        journalEntryId: entry.id,
+        status: 'POSTED',
+        postedAt: entry.postedAt!.toISOString(),
+        reversedByTransactionId: null,
+        reversalOfTransactionId: null,
+      },
+    });
+  });
+
+  it('shows a transfer with both accounts', async () => {
+    const { me, momo, bank } = await setup();
+    const t = (
+      await transfer(me, {
+        sourceAccountId: momo,
+        destinationAccountId: bank,
+        amount: '1',
+      }).expect(201)
+    ).body.data;
+    const res = await as(
+      me,
+      http().get(`/api/v1/transactions/${t.transactionId}`),
+    ).expect(200);
+    expect(res.body.data).toMatchObject({
+      type: 'TRANSFER',
+      accountId: momo,
+      destinationAccountId: bank,
+      transferGroupId: t.transferGroupId,
+      categoryId: null,
+    });
+  });
+
+  it.each(['nope', crypto.randomUUID()])('answers 404 for %s', async (id) => {
+    const { me } = await setup();
+    await as(me, http().get(`/api/v1/transactions/${id}`)).expect(404);
+  });
+});

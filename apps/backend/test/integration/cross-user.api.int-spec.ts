@@ -129,4 +129,22 @@ describe('Cross-user access', () => {
       request(server()).get(`/api/v1/accounts/${id}/transactions`),
     ).expect(404);
   });
+
+  it("cannot read another user's transaction", async () => {
+    const accountId = await bobAccountId();
+    const created = await request(server())
+      .post('/api/v1/transactions')
+      .set('Authorization', `Bearer ${bob.token}`)
+      .send({
+        accountId,
+        type: 'INCOME',
+        amount: '100',
+        currency: 'GHS',
+        transactionDate: '2026-12-19T10:30:00Z',
+      })
+      .expect(201);
+    await asAlice(
+      request(server()).get(`/api/v1/transactions/${created.body.data.id}`),
+    ).expect(404);
+  });
 });

@@ -1,6 +1,7 @@
-import { Body, Controller, Headers, Post } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
+import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import {
   CreateTransactionDto,
   CreateTransferDto,
@@ -30,5 +31,13 @@ export class TransactionsController {
     return ok(
       await this.transactions.createTransfer(userId, body, idempotencyKey),
     );
+  }
+
+  @Get(':transactionId')
+  async get(
+    @CurrentUserId() userId: string,
+    @Param('transactionId', ParseIdPipe) transactionId: string,
+  ) {
+    return ok(await this.transactions.get(userId, transactionId));
   }
 }
