@@ -147,3 +147,114 @@ describe('POST /api/v1/commitments: recurring (Task 3.3.2)', () => {
     ).toBe(0);
   });
 });
+
+describe('GET /api/v1/commitments (Task 3.3.3)', () => {
+  const list = (u: User, q = '') =>
+    as(u, http().get(`/api/v1/commitments${q}`));
+  const idsOf = (r: request.Response) =>
+    r.body.data.map((c: { id: string }) => c.id);
+
+  async function plan() {
+    const me = await userWithProfile();
+    const add = async (nextDueDate: string, extra: object = {}) =>
+      (
+        await createCommitment(me, {
+          name: 'Bill',
+          amount: '1000',
+          frequency: 'MONTHLY',
+          nextDueDate,
+          ...extra,
+        }).expect(201)
+      ).body.data.id as string;
+    const ids = {
+      rent: await add('2027-01-01', { priority: 'CRITICAL' }),
+      phone: await add('2027-01-20'),
+      fees: await add('2026-12-30', {
+        priority: 'CRITICAL',
+        frequency: 'ONE_TIME',
+      }),
+      gym: await add('2027-03-05'),
+    };
+    await ctx.prisma.financialCommitment.update({
+      where: { id: ids.gym },
+      data: { status: 'PAUSED' },
+    });
+    return { me, ids };
+  }
+
+  it("lists the user's commitments, next due first", async () => {
+    const p = await plan();
+    await plan(); // another user
+    const res = await list(p.me).expect(200);
+    expect(idsOf(res)).toEqual([
+      p.ids.fees,
+      p.ids.rent,
+      p.ids.phone,
+      p.ids.gym,
+    ]);
+    expect(res.body.pagination).toEqual({
+      limit: 20,
+      hasMore: false,
+      nextCursor: null,
+    });
+  }, 60_000);
+
+  it('filters by status, priority and due-date range', async () => {
+    const p = await plan();
+    expect(idsOf(await list(p.me, '?status=PAUSED').expect(200))).toEqual([
+      p.ids.gym,
+    ]);
+    expect(idsOf(await list(p.me, '?priority=CRITICAL').expect(200))).toEqual([
+      p.ids.fees,
+      p.ids.rent,
+    ]);
+    expect(
+      idsOf(
+        await list(p.me, '?startDate=2027-01-01&endDate=2027-01-20').expect(
+          200,
+        ),
+      ),
+    ).toEqual([p.ids.rent, p.ids.phone]);
+  }, 60_000);
+
+  it('pages without gaps or duplicates', async () => {
+    const p = await plan();
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res: request.Response = await list(
+        p.me,
+        `?limit=3${cursor ? `&cursor=${cursor}` : ''}`,
+      ).expect(200);
+      seen.push(...idsOf(res));
+      cursor = res.body.pagination.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual([p.ids.fees, p.ids.rent, p.ids.phone, p.ids.gym]);
+  }, 60_000);
+
+  it.each([
+    '?startDate=2027-02-01&endDate=2027-01-01',
+    '?status=LATE',
+    '?priority=URGENT',
+  ])('rejects %s (400)', async (q) => {
+    const me = await userWithProfile();
+    await list(me, q).expect(400);
+  });
+
+  it('gets one commitment, and hides other users\u2019 (404)', async () => {
+    const p = await plan();
+    const other = await userWithProfile();
+    const res = await as(
+      p.me,
+      http().get(`/api/v1/commitments/${p.ids.rent}`),
+    ).expect(200);
+    expect(res.body.data).toMatchObject({
+      id: p.ids.rent,
+      priority: 'CRITICAL',
+    });
+    await as(other, http().get(`/api/v1/commitments/${p.ids.rent}`)).expect(
+      404,
+    );
+    await as(p.me, http().get('/api/v1/commitments/not-a-uuid')).expect(404);
+  }, 60_000);
+});

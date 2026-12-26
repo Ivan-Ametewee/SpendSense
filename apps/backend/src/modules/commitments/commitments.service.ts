@@ -1,12 +1,18 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
+import {
+  decodeCursor,
+  DEFAULT_PAGE_SIZE,
+  toPage,
+} from '../../common/http/pagination.js';
 import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { toCommitmentView, type CommitmentView } from './commitment.view.js';
 import type { CreateCommitmentDto } from './dto/create-commitment.dto.js';
+import type { ListCommitmentsQuery } from './dto/list-commitments.query.js';
 
 /**
  * Bills and other obligations. A commitment is a plan, not money: balances
@@ -50,5 +56,57 @@ export class CommitmentsService {
       }
       throw error;
     }
+  }
+
+  /** The user's commitments, next due first (nextDueDate, then id). */
+  async list(userId: string, query: ListCommitmentsQuery) {
+    const start = query.startDate ? parseDateOnly(query.startDate) : undefined;
+    const end = query.endDate ? parseDateOnly(query.endDate) : undefined;
+    if (start && end && start > end) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Choose a valid date range: the start must not be after the end.',
+        HttpStatus.BAD_REQUEST,
+        [{ field: 'startDate', message: 'Invalid date range.' }],
+      );
+    }
+    const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+    const after = query.cursor ? decodeCursor(query.cursor) : null;
+    const rows = await this.prisma.financialCommitment.findMany({
+      where: {
+        userId,
+        status: query.status,
+        priority: query.priority,
+        nextDueDate: start || end ? { gte: start, lte: end } : undefined,
+        ...(after && {
+          OR: [
+            { nextDueDate: { gt: after.at } },
+            { nextDueDate: after.at, id: { gt: after.id } },
+          ],
+        }),
+      },
+      orderBy: [{ nextDueDate: 'asc' }, { id: 'asc' }],
+      take: limit + 1,
+    });
+    const page = toPage(rows, limit, (c) => ({ at: c.nextDueDate, id: c.id }));
+    return { ...page, data: page.data.map(toCommitmentView) };
+  }
+
+  async get(userId: string, commitmentId: string): Promise<CommitmentView> {
+    return toCommitmentView(await this.owned(userId, commitmentId));
+  }
+
+  protected async owned(userId: string, commitmentId: string) {
+    const commitment = await this.prisma.financialCommitment.findFirst({
+      where: { id: commitmentId, userId },
+    });
+    if (!commitment) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that commitment.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return commitment;
   }
 }
