@@ -91,6 +91,31 @@ enum ConfidenceLevel {
   HIGH
 }
 
+enum CommitmentFrequency {
+  ONE_TIME
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  CUSTOM
+}
+
+enum CommitmentPriority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum CommitmentStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -113,6 +138,7 @@ model User {
   categories     TransactionCategory[]
   incomeSources  IncomeSource[]
   expectedIncome ExpectedIncome[]
+  commitments    FinancialCommitment[]
 
   @@map("users")
 }
@@ -389,4 +415,38 @@ model ExpectedIncome {
   @@index([userId, expectedDate])
   @@index([userId, status])
   @@map("expected_income")
+}
+
+// ---------------------------------------------------------------------------
+// Commitments
+// ---------------------------------------------------------------------------
+
+/// A planned obligation (rent, school fees, loan repayment), one-time or
+/// recurring. Not an expense until an actual transaction is recorded.
+model FinancialCommitment {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  name        String
+  description String?
+
+  amount   BigInt
+  currency String @db.VarChar(3)
+
+  frequency CommitmentFrequency
+  priority  CommitmentPriority  @default(MEDIUM)
+  status    CommitmentStatus    @default(ACTIVE)
+
+  isMandatory Boolean @default(true) @map("is_mandatory")
+
+  nextDueDate DateTime @map("next_due_date") @db.Date
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, nextDueDate])
+  @@index([userId, status])
+  @@map("financial_commitments")
 }
