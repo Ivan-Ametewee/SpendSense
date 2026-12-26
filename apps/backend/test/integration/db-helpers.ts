@@ -68,13 +68,38 @@ export function createLedgerAccount(
   });
 }
 
-export function createJournalEntry(tx: Tx, userId: string) {
+export async function createTransaction(
+  tx: Tx,
+  userId: string,
+  overrides: { accountId?: string; amount?: bigint } = {},
+) {
+  const accountId = overrides.accountId ?? (await createAccount(tx, userId)).id;
+  return tx.transaction.create({
+    data: {
+      userId,
+      accountId,
+      type: 'EXPENSE',
+      amount: overrides.amount ?? 2_550n,
+      currency: 'GHS',
+      transactionDate: new Date(),
+    },
+  });
+}
+
+export async function createJournalEntry(
+  tx: Tx,
+  userId: string,
+  overrides: { reversalOfId?: string; status?: 'DRAFT' | 'POSTED' } = {},
+) {
+  const transaction = await createTransaction(tx, userId);
   return tx.journalEntry.create({
     data: {
       userId,
-      transactionId: randomUUID(),
+      transactionId: transaction.id,
       currency: 'GHS',
-      entryDate: new Date(),
+      description: 'Lunch',
+      entryDate: new Date('2026-12-20T12:30:00Z'),
+      ...overrides,
     },
   });
 }

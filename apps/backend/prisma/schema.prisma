@@ -42,6 +42,28 @@ enum JournalEntryStatus {
   REVERSED
 }
 
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  ADJUSTMENT
+}
+
+enum TransactionStatus {
+  DRAFT
+  POSTED
+  REVERSED
+  VOIDED
+}
+
+enum TransactionSource {
+  MANUAL
+  AI_ASSISTED
+  IMPORTED
+  RECURRING
+  SYSTEM
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -60,6 +82,7 @@ model User {
   accounts       Account[]
   ledgerAccounts LedgerAccount[]
   journalEntries JournalEntry[]
+  transactions   Transaction[]
 
   @@map("users")
 }
@@ -108,6 +131,7 @@ model Account {
 
   user          User           @relation(fields: [userId], references: [id])
   ledgerAccount LedgerAccount?
+  transactions  Transaction[]
 
   @@index([userId, isActive])
   @@map("accounts")
@@ -154,7 +178,7 @@ model JournalEntry {
   id     String @id @default(uuid()) @db.Uuid
   userId String @map("user_id") @db.Uuid
 
-  /// The business transaction this entry posts (FK added with Transaction).
+  /// The business transaction this entry posts.
   transactionId String @unique @map("transaction_id") @db.Uuid
 
   description String?
@@ -169,10 +193,11 @@ model JournalEntry {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  user       User          @relation(fields: [userId], references: [id])
-  reversalOf JournalEntry? @relation("JournalReversal", fields: [reversalOfId], references: [id])
-  reversedBy JournalEntry? @relation("JournalReversal")
-  lines      JournalLine[]
+  user        User          @relation(fields: [userId], references: [id])
+  transaction Transaction   @relation(fields: [transactionId], references: [id])
+  reversalOf  JournalEntry? @relation("JournalReversal", fields: [reversalOfId], references: [id])
+  reversedBy  JournalEntry? @relation("JournalReversal")
+  lines       JournalLine[]
 
   @@index([userId, entryDate])
   @@index([userId, status])
@@ -198,4 +223,53 @@ model JournalLine {
   @@index([journalEntryId])
   @@index([ledgerAccountId])
   @@map("journal_lines")
+}
+
+// ---------------------------------------------------------------------------
+// Transactions
+// ---------------------------------------------------------------------------
+
+/// A recorded financial activity (income, expense, transfer, adjustment).
+/// `amount` is always positive; `type` decides the accounting treatment.
+/// Posting creates the linked JournalEntry; corrections are reversals.
+model Transaction {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  accountId  String  @map("account_id") @db.Uuid
+  categoryId String? @map("category_id") @db.Uuid
+
+  type   TransactionType
+  status TransactionStatus @default(DRAFT)
+  source TransactionSource @default(MANUAL)
+
+  amount      BigInt
+  currency    String  @db.VarChar(3)
+  description String?
+
+  transactionDate DateTime @map("transaction_date") @db.Timestamptz(3)
+
+  /// Client-supplied key that prevents duplicate submissions.
+  idempotencyKey String? @map("idempotency_key")
+
+  /// Groups the legs of one transfer between the user's accounts.
+  transferGroupId String? @map("transfer_group_id") @db.Uuid
+
+  /// Set on the original: the transaction that reversed it.
+  reversedById String? @unique @map("reversed_by_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User          @relation(fields: [userId], references: [id])
+  account      Account       @relation(fields: [accountId], references: [id])
+  reversedBy   Transaction?  @relation("TransactionReversal", fields: [reversedById], references: [id])
+  reversalOf   Transaction?  @relation("TransactionReversal")
+  journalEntry JournalEntry?
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, transactionDate(sort: Desc)])
+  @@index([userId, type, status])
+  @@index([accountId, transactionDate])
+  @@map("transactions")
 }
