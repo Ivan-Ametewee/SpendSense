@@ -12,7 +12,41 @@
 
 ## Morning summary
 
-_(filled in at the end of the run)_
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12).** Every task is committed on `main` and pushed, with all checks green at the last full run: 201 unit, 18 e2e and 278 integration tests; lint, format and build clean; no leftover test data.
+
+What exists now (all behind Supabase auth, scoped to the caller):
+- `GET /ledger-accounts`: the user's chart of accounts.
+- `POST/GET/PATCH /accounts`, `GET /accounts/:id`, `GET /accounts/:id/transactions`: accounts with opening balances posted to the ledger, and balances always derived from posted journal lines.
+- `POST /transactions`, `POST /transactions/transfers`, `GET /transactions` (filters + cursor paging), `GET /transactions/:id`, `POST /transactions/:id/reverse`, `POST /transactions/:id/correct`, `DELETE /transactions/:id` (drafts only).
+- **Double-entry rules enforced twice,** in the app and in Postgres triggers: balanced per currency, posted entries immutable, posted transactions undeletable.
+- **Idempotency-Key support:** retries and concurrent duplicates never double-post.
+
+**What broke:**
+- **A real concurrency bug:** bursts of simultaneous writes got 500s, because Prisma's 2-second wait for a DB connection was too short. Fixed in `ded3fdb`.
+- **Leftover test data, twice:** test-cleanup gaps left rows in the dev DB. Both times fixed and purged; the check now fails if it ever happens again.
+
+Nothing is left on a branch.
+
+**☕ Where to start (10 minutes):**
+1. Answer the Questions above. The only open one is 1.2.24.
+2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
+3. Next up is Phase 3 (categories, income, commitments). `POST /transactions` already accepts `categoryId`, but the categories API arrives in 3.1.
+
+**Phase 2 test coverage map (2.6.x):**
+
+| Task | Where it's tested |
+|---|---|
+| 2.6.1 Money arithmetic | `money.vo.spec.ts`, `money.properties.spec.ts` |
+| 2.6.2 Currency mismatch | the same two files, plus `transactions.api.int-spec.ts` (mismatch cases) |
+| 2.6.3 Journal balancing | `journal-balance.spec.ts` |
+| 2.6.4 Journal posting | `journal.int-spec.ts` (post), `journal-concurrency.int-spec.ts` |
+| 2.6.5 Unbalanced rejection | `journal-balance.spec.ts`, `journal.int-spec.ts`, `journal-integrity.int-spec.ts` (DB level) |
+| 2.6.6 Reversal | `journal.int-spec.ts` (reverse), `transactions.api.int-spec.ts` (reversal and correction) |
+| 2.6.7 Opening balances | `accounts.api.int-spec.ts` (opening balance, account balance) |
+| 2.6.8–2.6.10 Income, expense, transfer | `journal-mapping.spec.ts`, `transactions.api.int-spec.ts` |
+| 2.6.11 Duplicate prevention | `transactions.api.int-spec.ts` (Idempotency-Key) |
+| 2.6.12 Concurrency | `accounting-engine.api.int-spec.ts`; also concurrent post/reverse/idempotency tests |
+| Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
 
@@ -67,6 +101,8 @@ _(filled in at the end of the run)_
 - **Transaction date filters (`startDate`/`endDate`) are calendar days in UTC.** That's correct for Ghana (GMT all year). It would need the user's timezone for other markets.
 - **Testing cadence:** the full integration suite now takes ~10 min against the cloud DB. Each task runs unit, e2e, lint, format, build plus the affected integration specs. The full suite runs every 1-3 tasks and always before schema/trigger changes are committed. Every commit in the log below passed one of those.
 - **Leftover test data, again (fixed).** API tests that create categories left 30 users' data behind, because cleanup didn't delete categories. Cleanup now covers categories and idempotency records. I purged the leftovers (all `it-%@example.com`). Also, `check.sh` used to report a timed-out integration run as an empty pass; it now fails.
+- **Prisma interactive transactions: wait up to 10 s for a connection, run up to 20 s** (were 2 s / 5 s). The 2.6.12 concurrency test showed bursts of writes failing with 500s at the defaults.
+- **Tasks 2.6.3–2.6.11 had no new code.** They were already covered by the tests written with each feature (see the coverage map in the summary), so I didn't duplicate them. 2.6.1/2.6.2 got property and mismatch tests; 2.6.12 got new concurrency tests plus a Phase 2 acceptance test.
 
 ## Task log
 
@@ -136,3 +172,6 @@ _(filled in at the end of the run)_
 | 2.5.9 Listing | ✅ | 6833f8b | |
 | 2.5.10 Correction | ✅ | 827a8fc | reverse + correct |
 | 2.5.11 Deletion policy | ✅ | 3d0b46f | + DB trigger |
+| 2.6.1-2.6.2 Money / mismatch tests | ✅ | ffbf2ed | |
+| 2.6.3-2.6.11 Engine tests | ✅ | (existing tests) | See coverage map |
+| 2.6.12 Concurrency + Phase 2 acceptance | ✅ | ded3fdb | Found and fixed transaction-wait 500s |
