@@ -13,6 +13,7 @@ import { IncomeModule } from './modules/income/income.module.js';
 import { CommitmentsModule } from './modules/commitments/commitments.module.js';
 import { SavingsModule } from './modules/savings/savings.module.js';
 import { DebtsModule } from './modules/debts/debts.module.js';
+import { OverviewModule } from './modules/overview/overview.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { PreferencesModule } from './modules/preferences/preferences.module.js';
@@ -45,6 +46,7 @@ import { UsersModule } from './modules/users/users.module.js';
     CommitmentsModule,
     SavingsModule,
     DebtsModule,
+    OverviewModule,
   ],
 })
 export class AppModule {}
