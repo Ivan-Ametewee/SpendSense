@@ -59,6 +59,14 @@ _(filled in at the end of the run)_
 - **Opening balance = a SYSTEM `ADJUSTMENT` transaction** with a posted entry (Dr account ledger / Cr 3000 equity), in the same DB transaction as the account. `accounts.opening_balance` is informational only; balances are always derived from posted lines. Negative opening balances aren't accepted for now.
 - **`GET /accounts/:id/transactions`** (Task 2.4.6) isn't in the spec. It uses the spec's cursor pagination (§2.7), `?order=desc|asc`.
 - **Malformed ids in paths answer 404,** the same as missing or foreign records.
+- **A transfer is one transaction and one journal entry** (database-schema.md §6.4). I added `transactions.destination_account_id` (FK, RESTRICT). CHECKs require it on transfers only, and it must differ from the source. Account history and `?accountId=` include transfers received.
+- **Income and expenses post against 4000 Income / 5000 Expenses.** Categories are reporting labels and don't get their own ledger accounts (MVP).
+- **`Idempotency-Key` is optional for now,** on `POST /transactions` and `/transactions/transfers`. When sent, the key is claimed in the same DB transaction as the write, with the stored response. Retries and concurrent duplicates replay it; a different payload gets `409 IDEMPOTENCY_KEY_REUSED`. The mobile app (offline sync) should always send one. **Making it required is a one-line change if you prefer.**
+- **Corrections:** `POST /transactions/:id/reverse` (spec §8.5) and `POST /transactions/:id/correct` (not in the spec; reversal + replacement atomically). Policy is in `docs/accounting/transaction-lifecycle.md`.
+- **`DELETE /transactions/:id`** removes drafts only. Posted ones get 409, and a DB trigger blocks deleting them by any route.
+- **Transaction date filters (`startDate`/`endDate`) are calendar days in UTC.** That's correct for Ghana (GMT all year). It would need the user's timezone for other markets.
+- **Testing cadence:** the full integration suite now takes ~10 min against the cloud DB. Each task runs unit, e2e, lint, format, build plus the affected integration specs. The full suite runs every 1-3 tasks and always before schema/trigger changes are committed. Every commit in the log below passed one of those.
+- **Leftover test data, again (fixed).** API tests that create categories left 30 users' data behind, because cleanup didn't delete categories. Cleanup now covers categories and idempotency records. I purged the leftovers (all `it-%@example.com`). Also, `check.sh` used to report a timed-out integration run as an empty pass; it now fails.
 
 ## Task log
 
@@ -117,3 +125,14 @@ _(filled in at the end of the run)_
 | 2.4.4 Opening balance | ✅ | 1ae862f | |
 | 2.4.5 Balance calculation | ✅ | 2073828 | |
 | 2.4.6 Account history | ✅ | 66946ae | |
+| 2.5.1 Transactions module | ✅ | 5a5e219 | |
+| 2.5.2 DTOs | ✅ | 46472b0 | |
+| 2.5.3 Income mapping | ✅ | 3d125dc | |
+| 2.5.4 Expense mapping | ✅ | 19874f7 | |
+| 2.5.5 Transfer mapping | ✅ | 61bc394 | + destination_account_id migration |
+| 2.5.6 Posting service | ✅ | 127646b | POST /transactions, /transactions/transfers |
+| 2.5.7 Idempotency | ✅ | 72ebac6 | |
+| 2.5.8 Retrieval | ✅ | dfa1e90 | |
+| 2.5.9 Listing | ✅ | 6833f8b | |
+| 2.5.10 Correction | ✅ | 827a8fc | reverse + correct |
+| 2.5.11 Deletion policy | ✅ | 3d0b46f | + DB trigger |
