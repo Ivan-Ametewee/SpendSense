@@ -913,7 +913,9 @@ model Forecast {
   startingBalance        BigInt @map("starting_balance")
   lowestProjectedBalance BigInt @map("lowest_projected_balance")
 
-  shortfallRisk Boolean @default(false) @map("shortfall_risk")
+  shortfallRisk Boolean   @default(false) @map("shortfall_risk")
+  /// First day the shortfall condition occurs; null when it never does.
+  riskDate      DateTime? @map("risk_date") @db.Date
 
   /// When generation finished.
   calculatedAt DateTime? @map("calculated_at") @db.Timestamptz(3)
@@ -925,6 +927,7 @@ model Forecast {
   snapshot FinancialSnapshot @relation(fields: [snapshotId], references: [id])
   points   ForecastPoint[]
 
+  @@unique([userId, version])
   @@index([userId, createdAt(sort: Desc)])
   @@index([snapshotId])
   @@map("forecasts")

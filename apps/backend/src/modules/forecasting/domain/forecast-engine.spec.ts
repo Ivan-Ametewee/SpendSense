@@ -272,8 +272,15 @@ describe('negativeBalance (5.3.7)', () => {
 describe('insufficientFunds (5.3.8)', () => {
   const points = pointsOf(50_000n, 15_000n, 30_000n);
 
-  it('BELOW_ZERO: no risk while the balance stays at or above zero', () => {
+  it('no risk while the balance stays at or above the (zero) buffer', () => {
     expect(insufficientFunds(points, DEFAULT_ASSUMPTIONS)).toBeNull();
+    expect(
+      insufficientFunds(points, {
+        ...DEFAULT_ASSUMPTIONS,
+        shortfallRule: 'BELOW_ZERO',
+        safetyBuffer: 20_000n,
+      }),
+    ).toBeNull();
   });
 
   it('BELOW_SAFETY_BUFFER: dipping under the buffer is a shortfall', () => {

@@ -10,7 +10,7 @@ describe('assumptions', () => {
   it('defaults are conservative', () => {
     expect(DEFAULT_ASSUMPTIONS).toMatchObject({
       minimumIncomeConfidence: 'HIGH',
-      shortfallRule: 'BELOW_ZERO',
+      shortfallRule: 'BELOW_SAFETY_BUFFER',
     });
   });
 

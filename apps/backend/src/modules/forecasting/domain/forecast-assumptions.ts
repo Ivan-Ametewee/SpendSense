@@ -21,7 +21,9 @@ export interface ForecastAssumptions {
 
 /**
  * Conservative defaults: only HIGH-confidence expected income counts, on its
- * expected date; a shortfall means dropping below zero.
+ * expected date; a shortfall means dipping below the user's safety buffer
+ * (spec §16.1's example flags a positive lowest balance), which is the same
+ * as below zero when no buffer is set.
  */
 export const DEFAULT_ASSUMPTIONS: ForecastAssumptions = {
   includeExpectedIncome: true,
@@ -29,7 +31,7 @@ export const DEFAULT_ASSUMPTIONS: ForecastAssumptions = {
   minimumIncomeConfidence: 'HIGH',
   incomeDelayDays: 0,
   safetyBuffer: 0n,
-  shortfallRule: 'BELOW_ZERO',
+  shortfallRule: 'BELOW_SAFETY_BUFFER',
 };
 
 export const MAX_INCOME_DELAY_DAYS = 90;
