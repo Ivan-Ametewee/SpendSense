@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { OverviewModule } from '../overview/overview.module.js';
+import { SnapshotService } from './snapshot.service.js';
 
 /**
  * Deterministic cash-flow forecasting (Phase 5): projections from actual
@@ -7,5 +8,7 @@ import { OverviewModule } from '../overview/overview.module.js';
  */
 @Module({
   imports: [OverviewModule],
+  providers: [SnapshotService],
+  exports: [SnapshotService],
 })
 export class ForecastingModule {}

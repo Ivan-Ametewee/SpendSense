@@ -15,6 +15,10 @@ import { SpendingAnalysisService } from './spending-analysis.service.js';
     SpendingAnalysisService,
     FinancialOverviewService,
   ],
-  exports: [FinancialSummaryService, SpendingAnalysisService],
+  exports: [
+    FinancialSummaryService,
+    SpendingAnalysisService,
+    FinancialOverviewService,
+  ],
 })
 export class OverviewModule {}
