@@ -146,3 +146,53 @@ describe('Spending by category (Task 4.2.1)', () => {
     expect(await spending.spendingByCategory(mine.me.id, december)).toEqual([]);
   });
 });
+
+const series = (
+  points: { key: string; totals: ReadonlyMap<string, bigint> }[],
+) => points.map((p) => [p.key, Object.fromEntries(p.totals)]);
+
+describe('Spending by period (Task 4.2.2)', () => {
+  it('buckets spending by month, with zero-filled gaps', async () => {
+    const { me, record } = await setup();
+    await record('EXPENSE', '10000', '2026-10-05T10:00:00Z');
+    await record('EXPENSE', '2500', '2026-10-31T23:59:59.999Z');
+    await record('EXPENSE', '7000', '2026-12-01T00:00:00Z');
+    await record('INCOME', '500000', '2026-11-10T10:00:00Z');
+    const months = { from: new Date('2026-10-01'), to: new Date('2027-01-01') };
+    expect(
+      series(await spending.spendingByPeriod(me.id, months, 'MONTH')),
+    ).toEqual([
+      ['2026-10-01', { GHS: 12500n }],
+      ['2026-11-01', { GHS: 0n }],
+      ['2026-12-01', { GHS: 7000n }],
+    ]);
+  });
+
+  it('buckets by ISO week and by day, consistently with the period total', async () => {
+    const { me, record } = await setup();
+    await record('EXPENSE', '1000', '2026-12-06T23:59:59.999Z'); // Sunday
+    await record('EXPENSE', '2000', '2026-12-07T00:00:00Z'); // Monday
+    await record('EXPENSE', '4000', '2026-12-13T12:00:00Z');
+    const weeks = await spending.spendingByPeriod(me.id, december, 'WEEK');
+    expect(series(weeks).slice(0, 3)).toEqual([
+      ['2026-11-30', { GHS: 1000n }],
+      ['2026-12-07', { GHS: 6000n }],
+      ['2026-12-14', { GHS: 0n }],
+    ]);
+    const days = await spending.spendingByPeriod(me.id, december, 'DAY');
+    expect(days).toHaveLength(31);
+    const sum = (ps: { totals: ReadonlyMap<string, bigint> }[]) =>
+      ps.reduce((n, p) => n + (p.totals.get('GHS') ?? 0n), 0n);
+    expect(sum(days)).toBe(7000n);
+    expect(sum(weeks)).toBe(
+      (await summary.expenses(me.id, december)).get('GHS'),
+    );
+  });
+
+  it('has empty totals (but every bucket) without spending', async () => {
+    const { me } = await setup();
+    const points = await spending.spendingByPeriod(me.id, december, 'WEEK');
+    expect(points).toHaveLength(5);
+    expect(points.every((p) => p.totals.size === 0)).toBe(true);
+  });
+});

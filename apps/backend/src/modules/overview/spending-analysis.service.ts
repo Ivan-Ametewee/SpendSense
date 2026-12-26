@@ -2,7 +2,14 @@ import { Injectable } from '@nestjs/common';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
+import { buckets, type Bucket, type Granularity } from './domain/buckets.js';
+import type { CurrencyTotals } from './domain/currency-totals.js';
 import type { Period } from './domain/period.js';
+
+/** One bucket of a series, with a value for every currency in the series. */
+export interface SeriesPoint extends Bucket {
+  totals: CurrencyTotals;
+}
 
 export interface CategoryTotal {
   /** Null for spending without a category (e.g. loan interest). */
@@ -68,5 +75,68 @@ export class SpendingAnalysisService {
           (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1) ||
           a.name.localeCompare(b.name),
       );
+  }
+
+  /**
+   * Spending per day, ISO week or month across a period (Task 4.2.2), from
+   * posted Expenses ledger lines. Every bucket is present (zero when nothing
+   * was spent) and carries every currency that appears in the series.
+   */
+  spendingByPeriod(
+    userId: string,
+    period: Period,
+    granularity: Granularity,
+    db: DbClient = this.prisma,
+  ): Promise<SeriesPoint[]> {
+    return this.ledgerSeries(
+      userId,
+      SystemAccountCode.EXPENSES,
+      1n,
+      period,
+      granularity,
+      db,
+    );
+  }
+
+  /**
+   * Net ledger flow per bucket: (debits - credits) * sign, for one system
+   * ledger, grouped by the UTC calendar bucket of each entry's date.
+   */
+  protected async ledgerSeries(
+    userId: string,
+    code: string,
+    sign: 1n | -1n,
+    period: Period,
+    granularity: Granularity,
+    db: DbClient,
+  ): Promise<SeriesPoint[]> {
+    const slices = buckets(period, granularity);
+    const unit = granularity.toLowerCase();
+    const rows = await db.$queryRaw<
+      { bucket: string; currency: string; amount: bigint }[]
+    >`
+      SELECT to_char(date_trunc(${unit}, je.entry_date AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket,
+             jl.currency,
+             SUM(jl.debit_amount - jl.credit_amount)::bigint AS amount
+      FROM journal_lines jl
+      JOIN journal_entries je ON je.id = jl.journal_entry_id
+      JOIN ledger_accounts la ON la.id = jl.ledger_account_id
+      WHERE je.user_id = ${userId}::uuid
+        AND la.user_id = ${userId}::uuid
+        AND je.status = 'POSTED'
+        AND la.code = ${code}
+        AND je.entry_date >= ${period.from}
+        AND je.entry_date < ${period.to}
+      GROUP BY 1, 2`;
+    const currencies = [...new Set(rows.map((r) => r.currency))].sort();
+    const value = new Map(
+      rows.map((r) => [`${r.bucket}|${r.currency}`, r.amount * sign]),
+    );
+    return slices.map((b) => ({
+      ...b,
+      totals: new Map(
+        currencies.map((c) => [c, value.get(`${b.key}|${c}`) ?? 0n] as const),
+      ),
+    }));
   }
 }
