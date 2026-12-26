@@ -1,8 +1,19 @@
-import { Body, Controller, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
+import { paginated } from '../../common/http/pagination.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { CreateExpectedIncomeDto } from './dto/create-expected-income.dto.js';
+import { ListExpectedIncomeQuery } from './dto/list-expected-income.query.js';
 import { UpdateExpectedIncomeDto } from './dto/update-expected-income.dto.js';
 import { ExpectedIncomeService } from './expected-income.service.js';
 
@@ -16,6 +27,14 @@ export class ExpectedIncomeController {
     @Body() body: CreateExpectedIncomeDto,
   ) {
     return ok(await this.expectedIncome.create(userId, body));
+  }
+
+  @Get()
+  async list(
+    @CurrentUserId() userId: string,
+    @Query() query: ListExpectedIncomeQuery,
+  ) {
+    return paginated(await this.expectedIncome.list(userId, query));
   }
 
   @Patch(':expectedIncomeId')

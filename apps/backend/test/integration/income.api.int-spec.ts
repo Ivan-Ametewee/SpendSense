@@ -407,3 +407,89 @@ describe('POST /api/v1/expected-income/:id/cancel (Task 3.2.6)', () => {
     expect(now.status).toBe('EXPECTED');
   });
 });
+
+describe('GET /api/v1/expected-income (Task 3.2.7)', () => {
+  async function plan() {
+    const me = await userWithProfile();
+    const job = (
+      await createSource(me, { name: 'Job', frequency: 'MONTHLY' }).expect(201)
+    ).body.data;
+    const add = async (expectedDate: string, extra: object = {}) =>
+      (
+        await expect_(me, { amount: '1000', expectedDate, ...extra }).expect(
+          201,
+        )
+      ).body.data.id as string;
+    const ids = {
+      jan: await add('2027-01-25', { incomeSourceId: job.id }),
+      dec: await add('2026-12-28'),
+      feb: await add('2027-02-25', { incomeSourceId: job.id }),
+      jan2: await add('2027-01-25'),
+      gift: await add('2027-01-10'),
+    };
+    await ctx.prisma.expectedIncome.update({
+      where: { id: ids.gift },
+      data: { status: 'CANCELLED' },
+    });
+    return { me, job, ids };
+  }
+  const list = (u: User, q = '') =>
+    as(u, http().get(`/api/v1/expected-income${q}`));
+  const idsOf = (r: request.Response) =>
+    r.body.data.map((e: { id: string }) => e.id);
+
+  it("lists the user's expected income soonest first", async () => {
+    const p = await plan();
+    await plan(); // another user
+    const res = await list(p.me).expect(200);
+    const [a, b] = [p.ids.jan, p.ids.jan2].sort((x, y) => (x < y ? -1 : 1));
+    expect(idsOf(res)).toEqual([p.ids.dec, p.ids.gift, a, b, p.ids.feb]);
+    expect(res.body.pagination).toEqual({
+      limit: 20,
+      hasMore: false,
+      nextCursor: null,
+    });
+  }, 60_000);
+
+  it('filters by status, source and inclusive date range', async () => {
+    const p = await plan();
+    expect(idsOf(await list(p.me, '?status=CANCELLED').expect(200))).toEqual([
+      p.ids.gift,
+    ]);
+    expect(
+      idsOf(await list(p.me, `?incomeSourceId=${p.job.id}`).expect(200)),
+    ).toEqual([p.ids.jan, p.ids.feb]);
+    const jan = idsOf(
+      await list(
+        p.me,
+        '?startDate=2027-01-10&endDate=2027-01-25&status=EXPECTED',
+      ).expect(200),
+    );
+    expect(new Set(jan)).toEqual(new Set([p.ids.jan, p.ids.jan2]));
+  }, 60_000);
+
+  it('pages without gaps or duplicates', async () => {
+    const p = await plan();
+    const all = idsOf(await list(p.me).expect(200));
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res: request.Response = await list(
+        p.me,
+        `?limit=2${cursor ? `&cursor=${cursor}` : ''}`,
+      ).expect(200);
+      seen.push(...idsOf(res));
+      cursor = res.body.pagination.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(all);
+  }, 60_000);
+
+  it.each([
+    '?startDate=2027-02-01&endDate=2027-01-01',
+    '?status=LATE',
+    '?startDate=2027-02-30',
+  ])('rejects %s (400)', async (q) => {
+    const me = await userWithProfile();
+    await list(me, q).expect(400);
+  });
+});

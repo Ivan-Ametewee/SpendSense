@@ -1,12 +1,18 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
+import {
+  decodeCursor,
+  DEFAULT_PAGE_SIZE,
+  toPage,
+} from '../../common/http/pagination.js';
 import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { FinancialEventStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { CreateExpectedIncomeDto } from './dto/create-expected-income.dto.js';
+import type { ListExpectedIncomeQuery } from './dto/list-expected-income.query.js';
 import type { UpdateExpectedIncomeDto } from './dto/update-expected-income.dto.js';
 import {
   toExpectedIncomeView,
@@ -91,6 +97,43 @@ export class ExpectedIncomeService {
         where: { id: current.id },
       }),
     );
+  }
+
+  /**
+   * The user's expected income, soonest first (expectedDate, then id),
+   * filtered and cursor-paginated.
+   */
+  async list(userId: string, query: ListExpectedIncomeQuery) {
+    const start = query.startDate ? parseDateOnly(query.startDate) : undefined;
+    const end = query.endDate ? parseDateOnly(query.endDate) : undefined;
+    if (start && end && start > end) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Choose a valid date range: the start must not be after the end.',
+        HttpStatus.BAD_REQUEST,
+        [{ field: 'startDate', message: 'Invalid date range.' }],
+      );
+    }
+    const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+    const after = query.cursor ? decodeCursor(query.cursor) : null;
+    const rows = await this.prisma.expectedIncome.findMany({
+      where: {
+        userId,
+        status: query.status,
+        incomeSourceId: query.incomeSourceId,
+        expectedDate: start || end ? { gte: start, lte: end } : undefined,
+        ...(after && {
+          OR: [
+            { expectedDate: { gt: after.at } },
+            { expectedDate: after.at, id: { gt: after.id } },
+          ],
+        }),
+      },
+      orderBy: [{ expectedDate: 'asc' }, { id: 'asc' }],
+      take: limit + 1,
+    });
+    const page = toPage(rows, limit, (e) => ({ at: e.expectedDate, id: e.id }));
+    return { ...page, data: page.data.map(toExpectedIncomeView) };
   }
 
   /**
