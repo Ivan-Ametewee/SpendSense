@@ -55,6 +55,10 @@ _(filled in at the end of the run)_
 - **Journal rule failures answer `422 ACCOUNTING_VALIDATION_FAILED`** (per the spec, 422 = valid syntax, invalid business operation). Posting twice gets `409 TRANSACTION_ALREADY_POSTED`, reversing twice `409 TRANSACTION_ALREADY_REVERSED`, and reversing a draft or a reversal `422 INVALID_REVERSAL`.
 - **Group accounts (1000/1010/1020/1030/1090) can't receive postings.** Money sits on each financial account's own ledger account (`1020-001`, ...).
 - **Journal integrity is also enforced in Postgres (2.3.8).** Entries are inserted as DRAFT. A deferred trigger checks at COMMIT that a posted entry has 2+ lines and balances per currency. Posted entries and their lines can't be updated, deleted or extended. The one escape hatch is `SET LOCAL spendsense.allow_ledger_purge = 'on'`, which only a maintenance transaction sets itself (test cleanup; later, account deletion). The helper functions aren't callable through Supabase's `/rpc`.
+- **Each financial account owns an asset ledger account** (`1020-001`, ...), created in the same DB transaction. Codes are allocated under a per-user advisory lock. Renaming or deactivating an account updates its ledger account too, so an inactive account can't receive postings.
+- **Opening balance = a SYSTEM `ADJUSTMENT` transaction** with a posted entry (Dr account ledger / Cr 3000 equity), in the same DB transaction as the account. `accounts.opening_balance` is informational only; balances are always derived from posted lines. Negative opening balances aren't accepted for now.
+- **`GET /accounts/:id/transactions`** (Task 2.4.6) isn't in the spec. It uses the spec's cursor pagination (§2.7), `?order=desc|asc`.
+- **Malformed ids in paths answer 404,** the same as missing or foreign records.
 
 ## Task log
 
@@ -107,3 +111,9 @@ _(filled in at the end of the run)_
 | 2.3.6 Posted immutability | ✅ | 10ddce5 | |
 | 2.3.7 Reversal | ✅ | cf38094 | |
 | 2.3.8 DB-level consistency | ✅ | 1c391fb | Triggers; also fixed a flaky unit test that touched the DB |
+| 2.4.1 Account creation | ✅ | 9d29629 | |
+| 2.4.2 Account retrieval | ✅ | 93f52d3 | |
+| 2.4.3 Account updates | ✅ | e2ec47a | name, isActive only |
+| 2.4.4 Opening balance | ✅ | 1ae862f | |
+| 2.4.5 Balance calculation | ✅ | 2073828 | |
+| 2.4.6 Account history | ✅ | 66946ae | |
