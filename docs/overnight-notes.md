@@ -50,6 +50,11 @@ _(filled in at the end of the run)_
   - `npm run test:int` uses the dev database: model tests in rolled-back transactions, and API tests that create users with random UUIDs and delete them afterwards.
   - A local ES256 test signer stands in for Supabase Auth, so no real Supabase users are created.
 - **`REDIS_URL` is empty in `.env`.** No Redis is running locally.
+- **Leftover test data (fixed).** One API-test cleanup didn't match (a scripted edit missed prettier-wrapped code), so 20 test users and their ledger/preference rows were left in the dev database. Cleanup now goes through one helper (`deleteTestUsers`). I removed every leftover `it-%`/`own-%` row, and `check.sh` now fails if any test user remains.
+- **`GET /ledger-accounts` (Task 2.2.3)** isn't in the API spec. It returns the caller's chart ordered by code, unpaginated because the chart is small and bounded.
+- **Journal rule failures answer `422 ACCOUNTING_VALIDATION_FAILED`** (per the spec, 422 = valid syntax, invalid business operation). Posting twice gets `409 TRANSACTION_ALREADY_POSTED`, reversing twice `409 TRANSACTION_ALREADY_REVERSED`, and reversing a draft or a reversal `422 INVALID_REVERSAL`.
+- **Group accounts (1000/1010/1020/1030/1090) can't receive postings.** Money sits on each financial account's own ledger account (`1020-001`, ...).
+- **Journal integrity is also enforced in Postgres (2.3.8).** Entries are inserted as DRAFT. A deferred trigger checks at COMMIT that a posted entry has 2+ lines and balances per currency. Posted entries and their lines can't be updated, deleted or extended. The one escape hatch is `SET LOCAL spendsense.allow_ledger_purge = 'on'`, which only a maintenance transaction sets itself (test cleanup; later, account deletion). The helper functions aren't callable through Supabase's `/rpc`.
 
 ## Task log
 
@@ -90,3 +95,15 @@ _(filled in at the end of the run)_
 | 1.3.5 Profile creation | ✅ | ca3ee92 | `POST /users/me` |
 | 1.3.6 Profile updates | ✅ | 579eadb | |
 | 1.3.7–1.3.8 Preferences | ✅ | 662990f | |
+| 1.4.1-1.4.3 Ownership checks, RLS, cross-user tests | ✅ | a8b832f, 7646dab, 7b530e1 | |
+| 2.1.1-2.1.6 Accounting module, enums, Money/Currency | ✅ | e9594a3 ... d9796b5 | |
+| 2.2.1-2.2.2 Default chart on signup | ✅ | 6c31ea5, 8586cba | Created in the same DB transaction as the profile |
+| 2.2.3 Ledger account retrieval | ✅ | 0f2634f | `GET /ledger-accounts` |
+| 2.3.1 Journal DTO | ✅ | e83f79c | |
+| 2.3.2 Balancing | ✅ | 30ffb9a | Per currency |
+| 2.3.3 Line validation | ✅ | 93e9601 | |
+| 2.3.4 Draft creation | ✅ | aabb147 | |
+| 2.3.5 Posting | ✅ | 2916b01 | Conditional update; a race of 5 posts gives exactly 1 |
+| 2.3.6 Posted immutability | ✅ | 10ddce5 | |
+| 2.3.7 Reversal | ✅ | cf38094 | |
+| 2.3.8 DB-level consistency | ✅ | 1c391fb | Triggers; also fixed a flaky unit test that touched the DB |
