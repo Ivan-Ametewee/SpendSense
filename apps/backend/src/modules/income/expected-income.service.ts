@@ -4,8 +4,10 @@ import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import type { FinancialEventStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { CreateExpectedIncomeDto } from './dto/create-expected-income.dto.js';
+import type { UpdateExpectedIncomeDto } from './dto/update-expected-income.dto.js';
 import {
   toExpectedIncomeView,
   type ExpectedIncomeView,
@@ -56,6 +58,55 @@ export class ExpectedIncomeService {
     }
   }
 
+  /**
+   * Edits expected income that is still open. RECEIVED and CANCELLED records
+   * are closed (409 INVALID_FINANCIAL_STATE).
+   */
+  async update(
+    userId: string,
+    expectedIncomeId: string,
+    input: UpdateExpectedIncomeDto,
+  ): Promise<ExpectedIncomeView> {
+    const current = await this.owned(userId, expectedIncomeId);
+    if (input.incomeSourceId) {
+      await this.assertSource(userId, input.incomeSourceId, current.currency);
+    }
+    const { count } = await this.prisma.expectedIncome.updateMany({
+      where: { id: current.id, userId, status: { in: OPEN_STATUSES } },
+      data: {
+        incomeSourceId: input.incomeSourceId,
+        amount: input.amount === undefined ? undefined : BigInt(input.amount),
+        expectedDate:
+          input.expectedDate === undefined
+            ? undefined
+            : parseDateOnly(input.expectedDate),
+        confidence: input.confidence,
+        status: input.status,
+        notes: input.notes,
+      },
+    });
+    if (count !== 1) throw closed();
+    return toExpectedIncomeView(
+      await this.prisma.expectedIncome.findUniqueOrThrow({
+        where: { id: current.id },
+      }),
+    );
+  }
+
+  private async owned(userId: string, expectedIncomeId: string) {
+    const record = await this.prisma.expectedIncome.findFirst({
+      where: { id: expectedIncomeId, userId },
+    });
+    if (!record) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that record.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return record;
+  }
+
   /** The source must be the user's, active, and in the same currency. */
   private async assertSource(
     userId: string,
@@ -96,4 +147,20 @@ export class ExpectedIncomeService {
       );
     }
   }
+}
+
+/** Expected income that can still change, be received or be cancelled. */
+export const OPEN_STATUSES = [
+  'EXPECTED',
+  'CONFIRMED',
+  'DELAYED',
+  'OVERDUE',
+] as const satisfies FinancialEventStatus[];
+
+function closed() {
+  return new AppException(
+    ErrorCode.INVALID_FINANCIAL_STATE,
+    'This expected income has already been received or cancelled.',
+    HttpStatus.CONFLICT,
+  );
 }

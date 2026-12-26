@@ -1,7 +1,9 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Param, Patch, Post } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
+import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { CreateExpectedIncomeDto } from './dto/create-expected-income.dto.js';
+import { UpdateExpectedIncomeDto } from './dto/update-expected-income.dto.js';
 import { ExpectedIncomeService } from './expected-income.service.js';
 
 @Controller('expected-income')
@@ -14,5 +16,14 @@ export class ExpectedIncomeController {
     @Body() body: CreateExpectedIncomeDto,
   ) {
     return ok(await this.expectedIncome.create(userId, body));
+  }
+
+  @Patch(':expectedIncomeId')
+  async update(
+    @CurrentUserId() userId: string,
+    @Param('expectedIncomeId', ParseIdPipe) expectedIncomeId: string,
+    @Body() body: UpdateExpectedIncomeDto,
+  ) {
+    return ok(await this.expectedIncome.update(userId, expectedIncomeId, body));
   }
 }

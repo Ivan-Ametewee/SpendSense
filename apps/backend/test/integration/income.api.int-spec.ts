@@ -274,3 +274,81 @@ describe('POST /api/v1/expected-income (Task 3.2.4)', () => {
     await expect_(me, { amount: '1', expectedDate: '2027-01-25' }).expect(404);
   });
 });
+
+describe('PATCH /api/v1/expected-income/:id (Task 3.2.5)', () => {
+  const patch = (u: User, id: string, body: object) =>
+    as(u, http().patch(`/api/v1/expected-income/${id}`)).send(body);
+  const create = async (u: User) =>
+    (
+      await expect_(u, { amount: '500000', expectedDate: '2027-01-25' }).expect(
+        201,
+      )
+    ).body.data;
+
+  it('updates amount, date, confidence, notes and status', async () => {
+    const me = await userWithProfile();
+    const e = await create(me);
+    const res = await patch(me, e.id, {
+      amount: '450000',
+      expectedDate: '2027-01-28',
+      confidence: 'LOW',
+      status: 'DELAYED',
+      notes: 'Employer said end of month',
+    }).expect(200);
+    expect(res.body.data).toMatchObject({
+      id: e.id,
+      amount: '450000',
+      expectedDate: '2027-01-28',
+      confidence: 'LOW',
+      status: 'DELAYED',
+      notes: 'Employer said end of month',
+      currency: 'GHS',
+    });
+  });
+
+  it('links a source in the same currency', async () => {
+    const me = await userWithProfile();
+    const e = await create(me);
+    const job = (
+      await createSource(me, { name: 'Job', frequency: 'MONTHLY' }).expect(201)
+    ).body.data;
+    const res = await patch(me, e.id, { incomeSourceId: job.id }).expect(200);
+    expect(res.body.data.incomeSourceId).toBe(job.id);
+  });
+
+  it.each(['RECEIVED', 'CANCELLED'] as const)(
+    'refuses to edit %s income (409)',
+    async (status) => {
+      const me = await userWithProfile();
+      const e = await create(me);
+      await ctx.prisma.expectedIncome.update({
+        where: { id: e.id },
+        data: { status },
+      });
+      const res = await patch(me, e.id, { amount: '1' }).expect(409);
+      expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
+    },
+  );
+
+  it.each([
+    ['status RECEIVED', { status: 'RECEIVED' }],
+    ['status CANCELLED', { status: 'CANCELLED' }],
+    ['the currency', { currency: 'USD' }],
+    ['an impossible date', { expectedDate: '2027-02-30' }],
+  ])('rejects %s (400)', async (_label, body) => {
+    const me = await userWithProfile();
+    const e = await create(me);
+    await patch(me, e.id, body).expect(400);
+  });
+
+  it("cannot edit another user's expected income (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = await create(other);
+    await patch(me, theirs.id, { amount: '1' }).expect(404);
+    const now = await ctx.prisma.expectedIncome.findUniqueOrThrow({
+      where: { id: theirs.id },
+    });
+    expect(now.amount).toBe(500000n);
+  });
+});
