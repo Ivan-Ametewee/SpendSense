@@ -1,0 +1,84 @@
+import { generateKeyPair } from 'jose';
+import request from 'supertest';
+import { createApiApp } from './api-app.js';
+
+// Cross-user access attempts against every user-scoped endpoint.
+// Each new financial endpoint must add its cases here (Task 1.4.3).
+let ctx: Awaited<ReturnType<typeof createApiApp>>;
+let alice: Awaited<ReturnType<typeof ctx.newUser>>;
+let bob: Awaited<ReturnType<typeof ctx.newUser>>;
+
+beforeAll(async () => {
+  ctx = await createApiApp();
+  alice = await ctx.newUser();
+  bob = await ctx.newUser();
+  for (const u of [alice, bob]) {
+    await request(ctx.app.getHttpServer())
+      .post('/api/v1/users/me')
+      .set('Authorization', `Bearer ${u.token}`)
+      .send({ fullName: u === alice ? 'Alice' : 'Bob' })
+      .expect(201);
+  }
+  await ctx.prisma.userPreference.update({
+    where: { userId: bob.id },
+    data: { safetyBuffer: 77_700n },
+  });
+});
+afterAll(() => ctx.close());
+
+const server = () => ctx.app.getHttpServer();
+const asAlice = (r: request.Test) =>
+  r.set('Authorization', `Bearer ${alice.token}`);
+
+describe('Cross-user access', () => {
+  it('ignores another user id in query parameters when reading a profile', async () => {
+    const res = await asAlice(
+      request(server()).get(`/api/v1/users/me?userId=${bob.id}&id=${bob.id}`),
+    ).expect(200);
+    expect(res.body.data.id).toBe(alice.id);
+  });
+
+  it.each(['get', 'patch'] as const)(
+    'offers no route that addresses a profile by id (%s)',
+    async (method) => {
+      await asAlice(
+        request(server())[method](`/api/v1/users/${bob.id}`),
+      ).expect(404);
+    },
+  );
+
+  it.each(['x-user-id', 'x-supabase-user', 'x-forwarded-user'])(
+    'ignores a spoofed %s header',
+    async (header) => {
+      const res = await asAlice(request(server()).get('/api/v1/preferences'))
+        .set(header, bob.id)
+        .expect(200);
+      expect(res.body.data.safetyBuffer).toBe('0');
+    },
+  );
+
+  it('cannot modify another user via ids in the body', async () => {
+    await asAlice(request(server()).patch('/api/v1/preferences'))
+      .send({ userId: bob.id, safetyBuffer: '1' })
+      .expect(400);
+    await asAlice(request(server()).patch('/api/v1/users/me'))
+      .send({ id: bob.id, fullName: 'Hacked' })
+      .expect(400);
+    const bobNow = await ctx.prisma.user.findUniqueOrThrow({
+      where: { id: bob.id },
+      include: { preference: true },
+    });
+    expect(bobNow.fullName).toBe('Bob');
+    expect(bobNow.preference?.safetyBuffer).toBe(77_700n);
+  });
+
+  it('cannot impersonate a user with a token for their id signed by another key', async () => {
+    const forged = await ctx.auth.sign(bob.id, {
+      key: (await generateKeyPair('ES256')).privateKey,
+    });
+    await request(server())
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${forged}`)
+      .expect(401);
+  });
+});
