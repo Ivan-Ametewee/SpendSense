@@ -83,6 +83,7 @@ model User {
   ledgerAccounts LedgerAccount[]
   journalEntries JournalEntry[]
   transactions   Transaction[]
+  categories     TransactionCategory[]
 
   @@map("users")
 }
@@ -261,10 +262,11 @@ model Transaction {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user         User          @relation(fields: [userId], references: [id])
-  account      Account       @relation(fields: [accountId], references: [id])
-  reversedBy   Transaction?  @relation("TransactionReversal", fields: [reversedById], references: [id])
-  reversalOf   Transaction?  @relation("TransactionReversal")
+  user         User                 @relation(fields: [userId], references: [id])
+  account      Account              @relation(fields: [accountId], references: [id])
+  category     TransactionCategory? @relation(fields: [categoryId], references: [id])
+  reversedBy   Transaction?         @relation("TransactionReversal", fields: [reversedById], references: [id])
+  reversalOf   Transaction?         @relation("TransactionReversal")
   journalEntry JournalEntry?
 
   @@unique([userId, idempotencyKey])
@@ -272,4 +274,31 @@ model Transaction {
   @@index([userId, type, status])
   @@index([accountId, transactionDate])
   @@map("transactions")
+}
+
+/// Income/expense category. Every user gets copies of the default
+/// (system-provided) categories, marked `isDefault`; others are custom.
+model TransactionCategory {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  name        String
+  description String?
+  type        TransactionType
+
+  icon      String?
+  color     String?
+  /// true = provisioned from the system defaults; false = user-created.
+  isDefault Boolean @default(false) @map("is_default")
+  isActive  Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User          @relation(fields: [userId], references: [id])
+  transactions Transaction[]
+
+  @@unique([userId, name, type])
+  @@index([userId, type])
+  @@map("transaction_categories")
 }

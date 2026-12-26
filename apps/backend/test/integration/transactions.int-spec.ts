@@ -94,3 +94,50 @@ describe('Transaction', () => {
       expect(found.reversalOf?.id).toBe(original.id);
     }));
 });
+
+describe('TransactionCategory', () => {
+  it('distinguishes system-provided from custom categories per user', () =>
+    withRollback(prisma, async (tx) => {
+      const user = await createUser(tx);
+      await tx.transactionCategory.createMany({
+        data: [
+          { userId: user.id, name: 'Food', type: 'EXPENSE', isDefault: true },
+          { userId: user.id, name: 'Gym', type: 'EXPENSE' },
+        ],
+      });
+      const custom = await tx.transactionCategory.findMany({
+        where: { userId: user.id, isDefault: false },
+      });
+      expect(custom.map((c) => c.name)).toEqual(['Gym']);
+    }));
+
+  it('lets different users have categories with the same name', () =>
+    withRollback(prisma, async (tx) => {
+      const a = await createUser(tx);
+      const b = await createUser(tx);
+      const data = { name: 'Transport', type: 'EXPENSE' as const };
+      await tx.transactionCategory.create({ data: { ...data, userId: a.id } });
+      await tx.transactionCategory.create({ data: { ...data, userId: b.id } });
+      await expect(
+        tx.transactionCategory.create({ data: { ...data, userId: a.id } }),
+      ).rejects.toThrow();
+    }));
+
+  it('is linked from transactions', () =>
+    withRollback(prisma, async (tx) => {
+      const user = await createUser(tx);
+      const category = await tx.transactionCategory.create({
+        data: { userId: user.id, name: 'Food', type: 'EXPENSE' },
+      });
+      const transaction = await createTransaction(tx, user.id);
+      await tx.transaction.update({
+        where: { id: transaction.id },
+        data: { categoryId: category.id },
+      });
+      const found = await tx.transactionCategory.findUniqueOrThrow({
+        where: { id: category.id },
+        include: { transactions: true },
+      });
+      expect(found.transactions.map((t) => t.id)).toEqual([transaction.id]);
+    }));
+});
