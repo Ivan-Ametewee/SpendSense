@@ -165,3 +165,65 @@ describe('POST /api/v1/debts (Task 3.5.1)', () => {
     await createDebt(await ctx.newUser(), {}).expect(404);
   });
 });
+
+describe('GET /api/v1/debts (Task 3.5.2)', () => {
+  const list = (u: User, q = '') => as(u, http().get(`/api/v1/debts${q}`));
+  const names = (r: request.Response) =>
+    r.body.data.map((d: { name: string }) => d.name);
+
+  async function debts() {
+    const me = await userWithProfile();
+    const add = async (name: string, extra: object = {}) =>
+      (await createDebt(me, { name, ...extra }).expect(201)).body.data
+        .id as string;
+    const ids = {
+      car: await add('Car loan', { dueDate: '2028-01-31' }),
+      kofi: await add('Kofi', { type: 'MONEY_LENT', dueDate: '2027-02-01' }),
+      family: await add('Family'),
+      phone: await add('Phone', { dueDate: '2027-01-15' }),
+    };
+    await ctx.prisma.debt.update({
+      where: { id: ids.phone },
+      data: { status: 'SETTLED', outstandingAmount: 0n },
+    });
+    return { me, ids };
+  }
+
+  it("lists the user's debts, nearest due date first", async () => {
+    const { me } = await debts();
+    await debts(); // another user
+    expect(names(await list(me).expect(200))).toEqual([
+      'Phone',
+      'Kofi',
+      'Car loan',
+      'Family',
+    ]);
+  }, 60_000);
+
+  it('filters by type and status', async () => {
+    const { me } = await debts();
+    expect(names(await list(me, '?type=MONEY_LENT').expect(200))).toEqual([
+      'Kofi',
+    ]);
+    expect(
+      names(await list(me, '?type=MONEY_OWED&status=ACTIVE').expect(200)),
+    ).toEqual(['Car loan', 'Family']);
+    await list(me, '?type=OWED').expect(400);
+    await list(me, '?status=PAID').expect(400);
+  }, 60_000);
+
+  it("gets one debt, and hides other users' debts (404)", async () => {
+    const { me, ids } = await debts();
+    const other = await userWithProfile();
+    const res = await as(me, http().get(`/api/v1/debts/${ids.kofi}`)).expect(
+      200,
+    );
+    expect(res.body.data).toMatchObject({
+      id: ids.kofi,
+      type: 'MONEY_LENT',
+      dueDate: '2027-02-01',
+    });
+    await as(other, http().get(`/api/v1/debts/${ids.kofi}`)).expect(404);
+    await as(me, http().get('/api/v1/debts/not-a-uuid')).expect(404);
+  }, 60_000);
+});

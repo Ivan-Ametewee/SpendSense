@@ -9,6 +9,7 @@ import { TransactionsService } from '../transactions/transactions.service.js';
 import { openingPostings } from './domain/debt-postings.js';
 import { toDebtView, type DebtView } from './debt.view.js';
 import type { CreateDebtDto } from './dto/create-debt.dto.js';
+import type { ListDebtsQuery } from './dto/list-debts.query.js';
 
 /**
  * Debts: money the user owes (MONEY_OWED) or is owed (MONEY_LENT). Cash
@@ -78,5 +79,36 @@ export class DebtsService {
       }
       throw error;
     }
+  }
+
+  /** The user's debts: nearest due date first (none last), then name. */
+  async list(userId: string, query: ListDebtsQuery): Promise<DebtView[]> {
+    const debts = await this.prisma.debt.findMany({
+      where: { userId, type: query.type, status: query.status },
+      orderBy: [
+        { dueDate: { sort: 'asc', nulls: 'last' } },
+        { name: 'asc' },
+        { id: 'asc' },
+      ],
+    });
+    return debts.map(toDebtView);
+  }
+
+  async get(userId: string, debtId: string): Promise<DebtView> {
+    return toDebtView(await this.owned(userId, debtId));
+  }
+
+  protected async owned(userId: string, debtId: string) {
+    const debt = await this.prisma.debt.findFirst({
+      where: { id: debtId, userId },
+    });
+    if (!debt) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that debt.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return debt;
   }
 }
