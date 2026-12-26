@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { JournalService } from '../../src/modules/accounting/application/services/journal.service.js';
 import { createApiApp } from './api-app.js';
 
 let ctx: Awaited<ReturnType<typeof createApiApp>>;
@@ -205,7 +206,7 @@ describe('GET /api/v1/accounts/:accountId', () => {
       .get(`/api/v1/accounts/${created.id}`)
       .set('Authorization', `Bearer ${me.token}`)
       .expect(200);
-    expect(res.body.data).toEqual(created);
+    expect(res.body.data).toEqual({ ...created, balance: '0' });
   });
 
   it.each(['not-a-uuid', crypto.randomUUID()])(
@@ -387,5 +388,124 @@ describe('Opening balance', () => {
     expect(
       await ctx.prisma.transaction.count({ where: { userId: me.id } }),
     ).toBe(0);
+  });
+});
+
+describe('Account balance', () => {
+  /** A user with a MoMo account opened at GH₵100.00. */
+  async function openedAccount() {
+    const me = await userWithProfile();
+    const account = (
+      await createAccount(me.token, {
+        name: 'MoMo',
+        accountType: 'MOBILE_MONEY',
+        currency: 'GHS',
+        openingBalance: '10000',
+      }).expect(201)
+    ).body.data;
+    const ledger = await ctx.prisma.ledgerAccount.findUniqueOrThrow({
+      where: { financialAccountId: account.id },
+    });
+    const expenses = await ctx.prisma.ledgerAccount.findUniqueOrThrow({
+      where: { userId_code: { userId: me.id, code: '5000' } },
+    });
+    return { me, account, ledger, expenses };
+  }
+
+  /** A draft expense paid from the account (not yet posted). */
+  async function draftExpense(
+    o: Awaited<ReturnType<typeof openedAccount>>,
+    amount: string,
+  ) {
+    const transaction = await ctx.prisma.transaction.create({
+      data: {
+        userId: o.me.id,
+        accountId: o.account.id,
+        type: 'EXPENSE',
+        amount: BigInt(amount),
+        currency: 'GHS',
+        transactionDate: new Date(),
+      },
+    });
+    return ctx.app.get(JournalService).createDraft(o.me.id, transaction.id, {
+      entryDate: new Date(),
+      currency: 'GHS',
+      lines: [
+        {
+          ledgerAccountId: o.expenses.id,
+          debitAmount: amount,
+          currency: 'GHS',
+        },
+        { ledgerAccountId: o.ledger.id, creditAmount: amount, currency: 'GHS' },
+      ],
+    });
+  }
+
+  const balanceOf = async (token: string, id: string) =>
+    (
+      await http()
+        .get(`/api/v1/accounts/${id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+    ).body.data.balance;
+
+  it('starts at the posted opening balance', async () => {
+    const o = await openedAccount();
+    expect(await balanceOf(o.me.token, o.account.id)).toBe('10000');
+  });
+
+  it('ignores draft entries', async () => {
+    const o = await openedAccount();
+    await draftExpense(o, '2550');
+    expect(await balanceOf(o.me.token, o.account.id)).toBe('10000');
+  });
+
+  it('matches the sum of posted ledger activity', async () => {
+    const o = await openedAccount();
+    const journal = ctx.app.get(JournalService);
+    for (const amount of ['2550', '1450']) {
+      const draft = await draftExpense(o, amount);
+      await journal.post(o.me.id, draft.id);
+    }
+    await draftExpense(o, '999'); // still a draft
+    const sums = await ctx.prisma.journalLine.aggregate({
+      where: {
+        ledgerAccountId: o.ledger.id,
+        journalEntry: { status: 'POSTED' },
+      },
+      _sum: { debitAmount: true, creditAmount: true },
+    });
+    const expected = sums._sum.debitAmount! - sums._sum.creditAmount!;
+    expect(expected).toBe(6000n);
+    expect(await balanceOf(o.me.token, o.account.id)).toBe(expected.toString());
+  });
+
+  it('can go negative (e.g. overspending recorded after the fact)', async () => {
+    const o = await openedAccount();
+    const draft = await draftExpense(o, '15000');
+    await ctx.app.get(JournalService).post(o.me.id, draft.id);
+    expect(await balanceOf(o.me.token, o.account.id)).toBe('-5000');
+  });
+
+  it('is included for every account in the list', async () => {
+    const o = await openedAccount();
+    await createAccount(o.me.token, {
+      name: 'Wallet',
+      accountType: 'CASH',
+      currency: 'GHS',
+    }).expect(201);
+    const res = await http()
+      .get('/api/v1/accounts')
+      .set('Authorization', `Bearer ${o.me.token}`)
+      .expect(200);
+    expect(
+      res.body.data.map((a: { name: string; balance: string }) => [
+        a.name,
+        a.balance,
+      ]),
+    ).toEqual([
+      ['MoMo', '10000'],
+      ['Wallet', '0'],
+    ]);
   });
 });

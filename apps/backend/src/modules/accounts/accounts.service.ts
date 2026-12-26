@@ -6,6 +6,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ChartOfAccountsService } from '../accounting/application/services/chart-of-accounts.service.js';
 import { JournalService } from '../accounting/application/services/journal.service.js';
+import { LedgerBalanceService } from '../accounting/application/services/ledger-balance.service.js';
 import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
@@ -22,6 +23,11 @@ export interface AccountView {
   isActive: boolean;
 }
 
+export interface AccountWithBalanceView extends AccountView {
+  /** Current balance from posted ledger activity, minor units as a string. */
+  balance: string;
+}
+
 type AccountRow = Prisma.AccountGetPayload<object>;
 
 @Injectable()
@@ -30,6 +36,7 @@ export class AccountsService {
     private readonly prisma: PrismaService,
     private readonly chart: ChartOfAccountsService,
     private readonly journal: JournalService,
+    private readonly ledgerBalances: LedgerBalanceService,
   ) {}
 
   /** Creates a financial account together with its ledger account. */
@@ -132,7 +139,10 @@ export class AccountsService {
   }
 
   /** The user's accounts, oldest first, optionally filtered. */
-  async list(userId: string, query: ListAccountsQuery): Promise<AccountView[]> {
+  async list(
+    userId: string,
+    query: ListAccountsQuery,
+  ): Promise<AccountWithBalanceView[]> {
     const accounts = await this.prisma.account.findMany({
       where: {
         userId,
@@ -141,17 +151,40 @@ export class AccountsService {
         currency: query.currency,
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      include: { ledgerAccount: { select: { id: true } } },
     });
-    return accounts.map(toView);
+    return this.withBalances(userId, accounts);
   }
 
   /** One of the user's accounts; another user's account is a 404. */
-  async get(userId: string, accountId: string): Promise<AccountView> {
+  async get(
+    userId: string,
+    accountId: string,
+  ): Promise<AccountWithBalanceView> {
     const account = await this.prisma.account.findFirst({
       where: { id: accountId, userId },
+      include: { ledgerAccount: { select: { id: true } } },
     });
     if (!account) throw notFound();
-    return toView(account);
+    const [view] = await this.withBalances(userId, [account]);
+    return view!;
+  }
+
+  private async withBalances(
+    userId: string,
+    accounts: (AccountRow & { ledgerAccount: { id: string } | null })[],
+  ): Promise<AccountWithBalanceView[]> {
+    const ids = accounts.flatMap((a) =>
+      a.ledgerAccount ? [a.ledgerAccount.id] : [],
+    );
+    const balances = await this.ledgerBalances.balances(userId, ids);
+    return accounts.map(({ ledgerAccount, ...a }) => ({
+      ...toView(a),
+      balance: (
+        (ledgerAccount && balances.get(ledgerAccount.id)) ??
+        0n
+      ).toString(),
+    }));
   }
 
   /**
