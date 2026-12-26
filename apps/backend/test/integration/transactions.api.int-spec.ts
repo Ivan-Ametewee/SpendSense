@@ -601,3 +601,138 @@ describe('GET /api/v1/transactions', () => {
     await list(me, query).expect(400);
   });
 });
+
+describe('Reversal and correction', () => {
+  const expense = (accountId: string, amount = '15000') => ({
+    accountId,
+    type: 'EXPENSE',
+    amount,
+  });
+  const reverse = (u: User, id: string, body: object = {}) =>
+    as(u, http().post(`/api/v1/transactions/${id}/reverse`)).send(body);
+  const correct = (u: User, id: string, body: object) =>
+    as(u, http().post(`/api/v1/transactions/${id}/correct`)).send(body);
+  const detail = async (u: User, id: string) =>
+    (await as(u, http().get(`/api/v1/transactions/${id}`)).expect(200)).body
+      .data;
+
+  it('reverses a posted expense, restoring the balance and keeping the original', async () => {
+    const { me, momo } = await setup();
+    const original = (await record(me, expense(momo)).expect(201)).body.data;
+    const res = await reverse(me, original.id, {
+      reason: 'Recorded twice',
+    }).expect(201);
+    expect(res.body.data).toEqual({
+      originalTransactionId: original.id,
+      reversalTransactionId: expect.any(String),
+      status: 'REVERSED',
+    });
+    expect(await balance(me, momo)).toBe('100000');
+
+    const before = await detail(me, original.id);
+    expect(before).toMatchObject({ status: 'REVERSED', amount: '15000' });
+    expect(before.accounting).toMatchObject({
+      status: 'POSTED',
+      reversedByTransactionId: res.body.data.reversalTransactionId,
+    });
+    const reversal = await detail(me, res.body.data.reversalTransactionId);
+    expect(reversal).toMatchObject({
+      type: 'EXPENSE',
+      status: 'POSTED',
+      description: 'Reversal: Recorded twice',
+    });
+    expect(reversal.accounting.reversalOfTransactionId).toBe(original.id);
+  });
+
+  it('reverses a transfer', async () => {
+    const { me, momo, bank } = await setup();
+    const t = (
+      await transfer(me, {
+        sourceAccountId: momo,
+        destinationAccountId: bank,
+        amount: '5000',
+      }).expect(201)
+    ).body.data;
+    await reverse(me, t.transactionId).expect(201);
+    expect(await balance(me, momo)).toBe('100000');
+    expect(await balance(me, bank)).toBe('0');
+  });
+
+  it('refuses a second reversal (409) and reversing a reversal (422)', async () => {
+    const { me, momo } = await setup();
+    const original = (await record(me, expense(momo)).expect(201)).body.data;
+    const first = await reverse(me, original.id).expect(201);
+    const again = await reverse(me, original.id).expect(409);
+    expect(again.body.error.code).toBe('TRANSACTION_ALREADY_REVERSED');
+    const ofReversal = await reverse(
+      me,
+      first.body.data.reversalTransactionId,
+    ).expect(422);
+    expect(ofReversal.body.error.code).toBe('INVALID_REVERSAL');
+    expect(await balance(me, momo)).toBe('100000');
+  });
+
+  it('reverses exactly once under concurrent requests', async () => {
+    const { me, momo } = await setup();
+    const original = (await record(me, expense(momo)).expect(201)).body.data;
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => reverse(me, original.id)),
+    );
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      201, 409, 409, 409,
+    ]);
+    expect(await balance(me, momo)).toBe('100000');
+  });
+
+  it('corrects an expense: original reversed, replacement posted', async () => {
+    const { me, momo } = await setup();
+    const original = (await record(me, expense(momo, '15000')).expect(201)).body
+      .data;
+    const res = await correct(me, original.id, {
+      reason: 'Wrong amount',
+      replacement: {
+        ...expense(momo, '1500'),
+        currency: 'GHS',
+        description: 'Transport',
+        transactionDate: '2026-12-19T10:30:00Z',
+      },
+    }).expect(201);
+    expect(res.body.data).toMatchObject({
+      originalTransactionId: original.id,
+      status: 'REVERSED',
+      replacement: {
+        amount: '1500',
+        status: 'POSTED',
+        description: 'Transport',
+      },
+    });
+    expect(await balance(me, momo)).toBe('98500');
+    expect((await detail(me, original.id)).status).toBe('REVERSED');
+  });
+
+  it('changes nothing if the replacement is invalid', async () => {
+    const { me, momo, bank } = await setup();
+    await as(me, http().patch(`/api/v1/accounts/${bank}`))
+      .send({ isActive: false })
+      .expect(200);
+    const original = (await record(me, expense(momo)).expect(201)).body.data;
+    await correct(me, original.id, {
+      replacement: {
+        ...expense(bank, '1'),
+        currency: 'GHS',
+        transactionDate: '2026-12-19T10:30:00Z',
+      },
+    }).expect(422);
+    expect((await detail(me, original.id)).status).toBe('POSTED');
+    expect(await balance(me, momo)).toBe('85000');
+  });
+
+  it("cannot reverse or correct another user's transaction", async () => {
+    const { me } = await setup();
+    const other = await setup();
+    const theirs = (await record(other.me, expense(other.momo)).expect(201))
+      .body.data;
+    await reverse(me, theirs.id).expect(404);
+    expect(await balance(other.me, other.momo)).toBe('85000');
+  });
+});

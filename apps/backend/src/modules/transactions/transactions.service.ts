@@ -27,6 +27,7 @@ import type {
   CreateTransferDto,
 } from './dto/create-transaction.dto.js';
 import type { ListTransactionsQuery } from './dto/list-transactions.query.js';
+import type { CorrectTransactionDto } from './dto/reverse-transaction.dto.js';
 import { toTransactionView, type TransactionView } from './transaction.view.js';
 
 export interface TransactionDetailView extends TransactionView {
@@ -40,6 +41,16 @@ export interface TransactionDetailView extends TransactionView {
     /** Set on a reversal: the transaction it reverses. */
     reversalOfTransactionId: string | null;
   };
+}
+
+export interface ReversalView {
+  originalTransactionId: string;
+  reversalTransactionId: string;
+  status: 'REVERSED';
+}
+
+export interface CorrectionView extends ReversalView {
+  replacement: TransactionView;
 }
 
 export interface TransferView {
@@ -85,63 +96,182 @@ export class TransactionsService {
     input: CreateTransactionDto,
     idempotencyKey?: string,
   ): Promise<TransactionView> {
-    const amount = BigInt(input.amount);
-    const write = async (tx: DbClient) => {
-      const account = await this.usableAccount(
-        tx,
-        userId,
-        input.accountId,
-        input.currency,
-        'accountId',
-      );
-      if (input.categoryId) {
-        await this.assertCategory(tx, userId, input.categoryId, input.type);
-      }
-      const counterCode =
-        input.type === 'INCOME'
-          ? SystemAccountCode.INCOME
-          : SystemAccountCode.EXPENSES;
-      const counter = await this.systemLedger(
-        tx,
-        userId,
-        counterCode,
-        input.currency,
-      );
-      const posting = {
-        amount,
-        currency: input.currency,
-        accountLedgerId: account.ledgerId,
-      };
-      const lines =
-        input.type === 'INCOME'
-          ? incomeLines({ ...posting, incomeLedgerId: counter })
-          : expenseLines({ ...posting, expenseLedgerId: counter });
-
-      const transaction = await tx.transaction.create({
-        data: {
-          userId,
-          accountId: account.id,
-          categoryId: input.categoryId ?? null,
-          type: input.type,
-          status: 'POSTED',
-          source: input.source ?? 'MANUAL',
-          amount,
-          currency: input.currency,
-          description: input.description ?? null,
-          transactionDate: new Date(input.transactionDate),
-          idempotencyKey: idempotencyKey ?? null,
-        },
-      });
-      await this.postEntry(tx, userId, transaction.id, lines, input);
-      return toTransactionView(transaction);
-    };
     return this.once(
       userId,
       idempotencyKey,
       'transactions.create',
       input,
-      write,
+      (tx) => this.createWithin(tx, userId, input, idempotencyKey),
     );
+  }
+
+  private async createWithin(
+    tx: DbClient,
+    userId: string,
+    input: CreateTransactionDto,
+    idempotencyKey?: string,
+  ): Promise<TransactionView> {
+    const amount = BigInt(input.amount);
+    const account = await this.usableAccount(
+      tx,
+      userId,
+      input.accountId,
+      input.currency,
+      'accountId',
+    );
+    if (input.categoryId) {
+      await this.assertCategory(tx, userId, input.categoryId, input.type);
+    }
+    const counterCode =
+      input.type === 'INCOME'
+        ? SystemAccountCode.INCOME
+        : SystemAccountCode.EXPENSES;
+    const counter = await this.systemLedger(
+      tx,
+      userId,
+      counterCode,
+      input.currency,
+    );
+    const posting = {
+      amount,
+      currency: input.currency,
+      accountLedgerId: account.ledgerId,
+    };
+    const lines =
+      input.type === 'INCOME'
+        ? incomeLines({ ...posting, incomeLedgerId: counter })
+        : expenseLines({ ...posting, expenseLedgerId: counter });
+
+    const transaction = await tx.transaction.create({
+      data: {
+        userId,
+        accountId: account.id,
+        categoryId: input.categoryId ?? null,
+        type: input.type,
+        status: 'POSTED',
+        source: input.source ?? 'MANUAL',
+        amount,
+        currency: input.currency,
+        description: input.description ?? null,
+        transactionDate: new Date(input.transactionDate),
+        idempotencyKey: idempotencyKey ?? null,
+      },
+    });
+    await this.postEntry(tx, userId, transaction.id, lines, input);
+    return toTransactionView(transaction);
+  }
+
+  /**
+   * Undoes a posted transaction (§8.5): a new posted transaction whose entry
+   * swaps every debit and credit. The original stays, marked REVERSED.
+   */
+  reverse(
+    userId: string,
+    transactionId: string,
+    reason?: string,
+  ): Promise<ReversalView> {
+    return this.prisma.$transaction((tx) =>
+      this.reverseWithin(tx, userId, transactionId, reason),
+    );
+  }
+
+  /**
+   * Corrects a posted income or expense: reverses it and records the
+   * replacement, atomically. The original remains auditable.
+   */
+  correct(
+    userId: string,
+    transactionId: string,
+    input: CorrectTransactionDto,
+  ): Promise<CorrectionView> {
+    return this.prisma.$transaction(async (tx) => {
+      const reversal = await this.reverseWithin(
+        tx,
+        userId,
+        transactionId,
+        input.reason ?? 'Corrected',
+      );
+      const replacement = await this.createWithin(
+        tx,
+        userId,
+        input.replacement,
+      );
+      return { ...reversal, replacement };
+    });
+  }
+
+  private async reverseWithin(
+    tx: DbClient,
+    userId: string,
+    transactionId: string,
+    reason?: string,
+  ): Promise<ReversalView> {
+    const original = await tx.transaction.findFirst({
+      where: { id: transactionId, userId },
+      include: {
+        journalEntry: { select: { id: true } },
+        reversalOf: { select: { id: true } },
+      },
+    });
+    if (!original) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that record.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (original.reversedById || original.status === 'REVERSED') {
+      throw alreadyReversed();
+    }
+    if (
+      original.status !== 'POSTED' ||
+      !original.journalEntry ||
+      original.reversalOf
+    ) {
+      throw new AppException(
+        ErrorCode.INVALID_REVERSAL,
+        original.reversalOf
+          ? 'A reversal cannot itself be reversed.'
+          : 'Only posted transactions can be reversed.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    const now = new Date();
+    const description = `Reversal${reason ? `: ${reason}` : ''}`;
+    const reversal = await tx.transaction.create({
+      data: {
+        userId,
+        accountId: original.accountId,
+        destinationAccountId: original.destinationAccountId,
+        categoryId: original.categoryId,
+        type: original.type,
+        status: 'POSTED',
+        source: original.source,
+        amount: original.amount,
+        currency: original.currency,
+        description,
+        transactionDate: now,
+        transferGroupId: original.transferGroupId,
+      },
+    });
+    await this.journal.reverse(
+      userId,
+      original.journalEntry.id,
+      reversal.id,
+      { entryDate: now, description },
+      tx,
+    );
+    // Conditional: a concurrent reversal of the same original loses here.
+    const { count } = await tx.transaction.updateMany({
+      where: { id: original.id, userId, status: 'POSTED', reversedById: null },
+      data: { status: 'REVERSED', reversedById: reversal.id },
+    });
+    if (count !== 1) throw alreadyReversed();
+    return {
+      originalTransactionId: original.id,
+      reversalTransactionId: reversal.id,
+      status: 'REVERSED',
+    };
   }
 
   /** Moves money between two of the user's accounts (api-specification.md §8.6). */
@@ -420,4 +550,12 @@ function dateRange(startDate?: string, endDate?: string) {
     );
   }
   return { gte: start, lt: end };
+}
+
+function alreadyReversed() {
+  return new AppException(
+    ErrorCode.TRANSACTION_ALREADY_REVERSED,
+    'This transaction has already been reversed.',
+    HttpStatus.CONFLICT,
+  );
 }

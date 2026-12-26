@@ -16,6 +16,10 @@ import {
   CreateTransferDto,
 } from './dto/create-transaction.dto.js';
 import { ListTransactionsQuery } from './dto/list-transactions.query.js';
+import {
+  CorrectTransactionDto,
+  ReverseTransactionDto,
+} from './dto/reverse-transaction.dto.js';
 import { TransactionsService } from './transactions.service.js';
 
 @Controller('transactions')
@@ -57,5 +61,25 @@ export class TransactionsController {
     @Param('transactionId', ParseIdPipe) transactionId: string,
   ) {
     return ok(await this.transactions.get(userId, transactionId));
+  }
+
+  @Post(':transactionId/reverse')
+  async reverse(
+    @CurrentUserId() userId: string,
+    @Param('transactionId', ParseIdPipe) transactionId: string,
+    @Body() body: ReverseTransactionDto,
+  ) {
+    return ok(
+      await this.transactions.reverse(userId, transactionId, body.reason),
+    );
+  }
+
+  @Post(':transactionId/correct')
+  async correct(
+    @CurrentUserId() userId: string,
+    @Param('transactionId', ParseIdPipe) transactionId: string,
+    @Body() body: CorrectTransactionDto,
+  ) {
+    return ok(await this.transactions.correct(userId, transactionId, body));
   }
 }
