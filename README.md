@@ -56,11 +56,13 @@ Money is always stored and calculated as integer minor units (e.g. GH₵25.50 = 
 cd apps/backend
 cp .env.example .env      # fill in Supabase, database, Redis and OpenRouter values
 npm install
-npx prisma migrate dev    # apply database migrations
-npm run start:dev         # http://localhost:3000/api/v1
+npm run prisma:migrate:dev  # create/apply migrations in development
+npm run start:dev           # http://localhost:3000/api/v1
 ```
 
-Health check: `GET http://localhost:3000/api/v1/health`
+Health checks: `GET /api/v1/health` (liveness) and `GET /api/v1/health/ready` (database/Redis).
+
+Migrations live in `apps/backend/prisma/migrations` and run over `DIRECT_URL` (Supabase session connection, port 5432). Use `npm run prisma:migrate:deploy` for staging/production and `npm run prisma:migrate:status` to check what has been applied. Never edit a migration that has already been applied.
 
 ### Mobile
 
