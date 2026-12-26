@@ -834,3 +834,25 @@ describe('DELETE /api/v1/transactions/:transactionId (deletion policy)', () => {
     ).rejects.toThrow(/cannot be deleted/);
   });
 });
+
+describe('Currency mismatch rejection (Task 2.6.2)', () => {
+  it('refuses a transfer into an account held in another currency', async () => {
+    const { me, momo, bank } = await setup();
+    // No API creates non-GHS accounts yet; simulate one directly.
+    await ctx.prisma.account.update({
+      where: { id: bank },
+      data: { currency: 'USD' },
+    });
+    await ctx.prisma.ledgerAccount.update({
+      where: { financialAccountId: bank },
+      data: { currency: 'USD' },
+    });
+    const res = await transfer(me, {
+      sourceAccountId: momo,
+      destinationAccountId: bank,
+      amount: '100',
+    }).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNT_CURRENCY_MISMATCH');
+    expect(await balance(me, momo)).toBe('100000');
+  });
+});
