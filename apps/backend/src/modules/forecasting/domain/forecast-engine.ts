@@ -13,6 +13,7 @@ import {
   type ForecastHorizon,
   type ForecastInput,
 } from './forecast-input.js';
+import { effectiveConfidence } from './income-confidence.js';
 import type { ForecastPointResult, ForecastResult } from './forecast-output.js';
 
 const DAY_MS = 86_400_000;
@@ -119,13 +120,14 @@ function onProjectedDay(
 function select(
   input: ForecastInput,
   events: readonly ForecastEvent[],
+  /** Judged on the event as recorded, before it is moved onto day 1. */
   reasonToExclude: (e: ForecastEvent) => ExclusionReason | null,
 ): EventSelection {
   const result: EventSelection = { included: [], excluded: [] };
   for (const event of events) {
     const placed = onProjectedDay(event, input);
     if (!placed) continue;
-    const reason = reasonToExclude(placed);
+    const reason = reasonToExclude(event);
     if (reason) result.excluded.push({ event: placed, reason });
     else result.included.push(placed);
   }
@@ -133,9 +135,11 @@ function select(
 }
 
 /**
- * The income a forecast applies (Task 5.3.3). Confirmed income counts;
- * expected income counts only when included and at least as certain as
- * the minimum confidence. Without expected income, no future income counts.
+ * The income a forecast applies (Tasks 5.3.3, 5.4.2). Conservative: only
+ * income at least as certain as the minimum confidence (default HIGH)
+ * counts, judged by its effective confidence, so late, delayed or doubtful
+ * income is never silently treated as cash. Without expected income, no
+ * future income counts.
  */
 export function selectIncome(
   input: ForecastInput,
@@ -147,8 +151,10 @@ export function selectIncome(
     (e) => {
       if (!assumptions.includeExpectedIncome) return 'EXPECTED_INCOME_EXCLUDED';
       if (
-        e.type === 'EXPECTED_INCOME' &&
-        !meetsConfidence(e.confidence, assumptions.minimumIncomeConfidence)
+        !meetsConfidence(
+          effectiveConfidence(e, input.startDate),
+          assumptions.minimumIncomeConfidence,
+        )
       ) {
         return 'BELOW_CONFIDENCE';
       }

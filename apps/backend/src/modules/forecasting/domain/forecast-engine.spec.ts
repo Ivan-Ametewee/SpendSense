@@ -118,7 +118,12 @@ describe('selectIncome (5.3.3)', () => {
   const events = [
     ev({ amount: 1n, confidence: 'HIGH' }),
     ev({ amount: 2n, confidence: 'MEDIUM' }),
-    ev({ amount: 3n, type: 'CONFIRMED_INCOME', confidence: 'LOW' }),
+    ev({
+      amount: 3n,
+      type: 'CONFIRMED_INCOME',
+      status: 'CONFIRMED',
+      confidence: 'LOW',
+    }),
     ev({ amount: 4n, date: D('2027-01-08') }), // beyond the 7 days
     ev({ amount: 5n, date: D('2026-12-28') }), // overdue
     ev({ amount: 6n, type: 'COMMITMENT', direction: 'OUTFLOW' }),
@@ -126,15 +131,20 @@ describe('selectIncome (5.3.3)', () => {
 
   it('by default counts confirmed and HIGH-confidence income only', () => {
     const r = selectIncome(inputWith(events), DEFAULT_ASSUMPTIONS);
-    expect(amounts(r.included)).toEqual([1n, 3n, 5n]);
+    expect(amounts(r.included)).toEqual([1n, 3n]);
     expect(r.excluded.map((x) => [x.event.amount, x.reason])).toEqual([
       [2n, 'BELOW_CONFIDENCE'],
+      [5n, 'BELOW_CONFIDENCE'], // overdue: no longer HIGH
     ]);
   });
 
-  it('dates overdue income on the first day', () => {
-    const r = selectIncome(inputWith(events), DEFAULT_ASSUMPTIONS);
-    expect(r.included[2].date).toEqual(D('2027-01-01'));
+  it('dates overdue income on the first day when it is allowed in', () => {
+    const r = selectIncome(inputWith(events), {
+      ...DEFAULT_ASSUMPTIONS,
+      minimumIncomeConfidence: 'LOW',
+    });
+    expect(amounts(r.included)).toEqual([1n, 2n, 3n, 5n]);
+    expect(r.included[3].date).toEqual(D('2027-01-01'));
   });
 
   it('a lower minimum confidence admits more expected income', () => {
@@ -142,7 +152,16 @@ describe('selectIncome (5.3.3)', () => {
       ...DEFAULT_ASSUMPTIONS,
       minimumIncomeConfidence: 'MEDIUM',
     });
-    expect(amounts(r.included)).toEqual([1n, 2n, 3n, 5n]);
+    expect(amounts(r.included)).toEqual([1n, 2n, 3n]);
+  });
+
+  it('delayed HIGH income is no longer counted by default (5.4.2)', () => {
+    const r = selectIncome(
+      inputWith([ev({ status: 'DELAYED', confidence: 'HIGH' })]),
+      DEFAULT_ASSUMPTIONS,
+    );
+    expect(r.included).toEqual([]);
+    expect(r.excluded[0].reason).toBe('BELOW_CONFIDENCE');
   });
 
   it('without expected income, no future income counts', () => {

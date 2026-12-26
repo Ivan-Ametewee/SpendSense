@@ -277,3 +277,33 @@ describe('Forecast endpoints (Task 5.3.10)', () => {
     await http().post('/api/v1/cash-flow/forecast').send({}).expect(401);
   });
 });
+
+describe('Conservative income inclusion (Task 5.4.2)', () => {
+  it('late and delayed income is not counted as cash by default', async () => {
+    const { me, post } = await household();
+    await post('/api/v1/expected-income', {
+      amount: '70000',
+      currency: 'GHS',
+      expectedDate: day(-2), // late
+      confidence: 'HIGH',
+    });
+    const delayed = await post('/api/v1/expected-income', {
+      amount: '40000',
+      currency: 'GHS',
+      expectedDate: day(4),
+      confidence: 'HIGH',
+    });
+    await as(me, http().patch(`/api/v1/expected-income/${delayed.id}`))
+      .send({ status: 'DELAYED' })
+      .expect(200);
+    const f = await forecasts.generate(me.id, {});
+    expect(f.points.reduce((n, p) => n + p.projectedInflow, 0n)).toBe(150000n); // salary only
+    const lenient = await forecasts.generate(me.id, {
+      minimumIncomeConfidence: 'LOW',
+    });
+    expect(lenient.points[0].projectedInflow).toBe(70000n); // late income on day 1
+    expect(lenient.points.reduce((n, p) => n + p.projectedInflow, 0n)).toBe(
+      310000n,
+    );
+  });
+});
