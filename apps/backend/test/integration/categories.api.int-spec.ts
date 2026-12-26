@@ -94,3 +94,100 @@ describe('GET /api/v1/categories (Task 3.1.3)', () => {
     },
   );
 });
+
+describe('POST /api/v1/categories (Task 3.1.4)', () => {
+  const create = (u: User, body: object) =>
+    as(u, http().post('/api/v1/categories')).send(body);
+
+  it('creates a custom category', async () => {
+    const me = await userWithProfile();
+    const res = await create(me, {
+      name: '  Susu contributions ',
+      type: 'EXPENSE',
+      icon: 'groups',
+      color: '#0F766E',
+      description: 'Weekly susu',
+    }).expect(201);
+    expect(res.body.data).toEqual({
+      id: expect.any(String),
+      name: 'Susu contributions',
+      type: 'EXPENSE',
+      icon: 'groups',
+      color: '#0F766E',
+      description: 'Weekly susu',
+      isDefault: false,
+      isActive: true,
+    });
+    const names = (await list(me, '?type=EXPENSE').expect(200)).body.data.map(
+      (c: Cat) => c.name,
+    );
+    expect(names).toContain('Susu contributions');
+  });
+
+  it('can be used for a transaction of the same type', async () => {
+    const me = await userWithProfile();
+    const cat = (
+      await create(me, { name: 'Susu', type: 'EXPENSE' }).expect(201)
+    ).body.data;
+    const account = (
+      await as(me, http().post('/api/v1/accounts'))
+        .send({
+          name: 'Cash',
+          accountType: 'CASH',
+          currency: 'GHS',
+          openingBalance: '1000',
+        })
+        .expect(201)
+    ).body.data;
+    await as(me, http().post('/api/v1/transactions'))
+      .send({
+        accountId: account.id,
+        categoryId: cat.id,
+        type: 'EXPENSE',
+        amount: '100',
+        currency: 'GHS',
+        transactionDate: '2026-12-19T10:30:00Z',
+      })
+      .expect(201);
+  });
+
+  it.each(['Transport', 'transport', ' TRANSPORT '])(
+    'refuses a duplicate name of the same type (%j, 409)',
+    async (name) => {
+      const me = await userWithProfile();
+      const res = await create(me, { name, type: 'EXPENSE' }).expect(409);
+      expect(res.body.error.code).toBe('DUPLICATE_OPERATION');
+    },
+  );
+
+  it('allows the same name for the other type', async () => {
+    const me = await userWithProfile();
+    await create(me, { name: 'Transport', type: 'INCOME' }).expect(201);
+  });
+
+  it('points to the archived category when the name clashes with one', async () => {
+    const me = await userWithProfile();
+    await ctx.prisma.transactionCategory.updateMany({
+      where: { userId: me.id, name: 'Entertainment' },
+      data: { isActive: false },
+    });
+    const res = await create(me, {
+      name: 'Entertainment',
+      type: 'EXPENSE',
+    }).expect(409);
+    expect(res.body.error.message).toMatch(/archived/);
+  });
+
+  it.each([
+    ['no name', { type: 'EXPENSE' }],
+    ['a blank name', { name: '  ', type: 'EXPENSE' }],
+    ['a long name', { name: 'x'.repeat(51), type: 'EXPENSE' }],
+    ['a transfer type', { name: 'X', type: 'TRANSFER' }],
+    ['a bad colour', { name: 'X', type: 'EXPENSE', color: 'teal' }],
+    ['a bad icon', { name: 'X', type: 'EXPENSE', icon: '<svg>' }],
+    ['an isDefault flag', { name: 'X', type: 'EXPENSE', isDefault: true }],
+  ])('rejects %s (400)', async (_label, body) => {
+    const me = await userWithProfile();
+    await create(me, body).expect(400);
+  });
+});
