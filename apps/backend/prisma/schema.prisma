@@ -141,6 +141,16 @@ enum ScenarioEventType {
   DEBT_PAYMENT
 }
 
+enum ForecastEventType {
+  CONFIRMED_INCOME
+  EXPECTED_INCOME
+  CONFIRMED_EXPENSE
+  EXPECTED_EXPENSE
+  COMMITMENT
+  DEBT_REPAYMENT
+  SAVINGS_CONTRIBUTION
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -168,6 +178,7 @@ model User {
   savingsGoals    SavingsGoal[]
   debts           Debt[]
   scenarios       Scenario[]
+  snapshots       FinancialSnapshot[]
 
   @@map("users")
 }
@@ -214,9 +225,10 @@ model Account {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user          User           @relation(fields: [userId], references: [id])
-  ledgerAccount LedgerAccount?
-  transactions  Transaction[]
+  user             User              @relation(fields: [userId], references: [id])
+  ledgerAccount    LedgerAccount?
+  transactions     Transaction[]
+  snapshotAccounts SnapshotAccount[]
 
   @@index([userId, isActive])
   @@map("accounts")
@@ -644,7 +656,7 @@ model Scenario {
   name        String
   description String?
 
-  /// Snapshot the scenario is simulated against (FK added with snapshots).
+  /// Snapshot the scenario is simulated against.
   snapshotId String @map("snapshot_id") @db.Uuid
 
   currency String @db.VarChar(3)
@@ -654,9 +666,10 @@ model Scenario {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user    User             @relation(fields: [userId], references: [id])
-  events  ScenarioEvent[]
-  results ScenarioResult[]
+  user     User              @relation(fields: [userId], references: [id])
+  snapshot FinancialSnapshot @relation(fields: [snapshotId], references: [id])
+  events   ScenarioEvent[]
+  results  ScenarioResult[]
 
   @@index([userId, createdAt])
   @@map("scenarios")
@@ -710,4 +723,82 @@ model ScenarioResult {
 
   @@index([scenarioId, calculatedAt])
   @@map("scenario_results")
+}
+
+// ---------------------------------------------------------------------------
+// Financial snapshots
+// ---------------------------------------------------------------------------
+
+/// Frozen copy of the financial inputs used by a forecast or simulation,
+/// so results can be reproduced later.
+model FinancialSnapshot {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  snapshotDate DateTime @map("snapshot_date") @db.Timestamptz(3)
+
+  currency String @db.VarChar(3)
+
+  totalLiquidAssets BigInt @map("total_liquid_assets")
+  totalLiabilities  BigInt @map("total_liabilities")
+  availableFunds    BigInt @map("available_funds")
+
+  safetyBuffer BigInt @map("safety_buffer")
+
+  /// Version token of the user's financial data the snapshot was built from.
+  sourceVersion      String @map("source_version")
+  /// Version of the calculation logic that built the snapshot.
+  calculationVersion String @map("calculation_version")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user      User              @relation(fields: [userId], references: [id])
+  accounts  SnapshotAccount[]
+  events    SnapshotEvent[]
+  scenarios Scenario[]
+
+  @@index([userId, snapshotDate])
+  @@map("financial_snapshots")
+}
+
+/// An account balance as it was at snapshot time.
+model SnapshotAccount {
+  id String @id @default(uuid()) @db.Uuid
+
+  snapshotId String @map("snapshot_id") @db.Uuid
+  accountId  String @map("account_id") @db.Uuid
+
+  balance  BigInt
+  currency String @db.VarChar(3)
+
+  snapshot FinancialSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  account  Account           @relation(fields: [accountId], references: [id])
+
+  @@unique([snapshotId, accountId])
+  @@map("snapshot_accounts")
+}
+
+/// A future income/expense event as known at snapshot time.
+model SnapshotEvent {
+  id String @id @default(uuid()) @db.Uuid
+
+  snapshotId String @map("snapshot_id") @db.Uuid
+
+  eventType ForecastEventType @map("event_type")
+
+  amount   BigInt
+  currency String @db.VarChar(3)
+
+  eventDate DateTime @map("event_date") @db.Date
+
+  status     FinancialEventStatus
+  confidence ConfidenceLevel?
+
+  /// Id of the originating record (commitment, expected income...).
+  sourceId String? @map("source_id") @db.Uuid
+
+  snapshot FinancialSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([snapshotId, eventDate])
+  @@map("snapshot_events")
 }

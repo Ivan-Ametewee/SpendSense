@@ -103,3 +103,19 @@ export async function createJournalEntry(
     },
   });
 }
+
+export function createSnapshot(tx: Tx, userId: string) {
+  return tx.financialSnapshot.create({
+    data: {
+      userId,
+      snapshotDate: new Date(),
+      currency: 'GHS',
+      totalLiquidAssets: 500_000n,
+      totalLiabilities: 100_000n,
+      availableFunds: 400_000n,
+      safetyBuffer: 50_000n,
+      sourceVersion: 'data-v1',
+      calculationVersion: 'snapshot-1.0.0',
+    },
+  });
+}
