@@ -9,6 +9,7 @@ import {
 } from './domain/currency-totals.js';
 import { compareTotals, type Comparison } from './domain/comparison.js';
 import { previousPeriod, type Period } from './domain/period.js';
+import { trend, type Trend } from './domain/trend.js';
 
 /** One bucket of a series, with a value for every currency in the series. */
 export interface SeriesPoint extends Bucket {
@@ -146,6 +147,30 @@ export class SpendingAnalysisService {
       );
     const [now, then] = await Promise.all([total(period), total(before)]);
     return { period, previousPeriod: before, totals: compareTotals(now, then) };
+  }
+
+  /**
+   * Spending trend across a period (Task 4.2.5), per currency: the fitted
+   * direction of the bucket totals, their average and fitted change per
+   * bucket. Needs at least three buckets.
+   */
+  async spendingTrend(
+    userId: string,
+    period: Period,
+    granularity: Granularity,
+    db: DbClient = this.prisma,
+  ): Promise<Map<string, Trend>> {
+    const points = await this.spendingByPeriod(userId, period, granularity, db);
+    const currencies = [
+      ...new Set(points.flatMap((p) => [...p.totals.keys()])),
+    ];
+    return new Map(
+      currencies
+        .sort()
+        .map(
+          (c) => [c, trend(points.map((p) => p.totals.get(c) ?? 0n))] as const,
+        ),
+    );
   }
 
   /**

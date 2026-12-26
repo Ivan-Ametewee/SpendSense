@@ -248,3 +248,37 @@ describe('Spending comparison between periods (Task 4.2.4)', () => {
     });
   });
 });
+
+describe('Spending trend (Task 4.2.5)', () => {
+  it('detects rising monthly spending, including months with none', async () => {
+    const { me, record } = await setup();
+    await record('EXPENSE', '100000', '2026-09-10T10:00:00Z');
+    await record('EXPENSE', '150000', '2026-11-10T10:00:00Z');
+    await record('EXPENSE', '210000', '2026-12-10T10:00:00Z');
+    const quarter = {
+      from: new Date('2026-09-01'),
+      to: new Date('2027-01-01'),
+    };
+    const t = (await spending.spendingTrend(me.id, quarter, 'MONTH')).get(
+      'GHS',
+    );
+    expect(t).toMatchObject({ direction: 'UP', averagePerBucket: 115000n });
+  });
+
+  it('needs at least three buckets, and is empty without spending', async () => {
+    const { me, record } = await setup();
+    await record('EXPENSE', '1000', '2026-12-10T10:00:00Z');
+    const twoMonths = {
+      from: new Date('2026-11-01'),
+      to: new Date('2027-01-01'),
+    };
+    expect(
+      (await spending.spendingTrend(me.id, twoMonths, 'MONTH')).get('GHS')
+        ?.direction,
+    ).toBe('INSUFFICIENT_DATA');
+    const empty = await setup();
+    expect(
+      (await spending.spendingTrend(empty.me.id, december, 'WEEK')).size,
+    ).toBe(0);
+  });
+});
