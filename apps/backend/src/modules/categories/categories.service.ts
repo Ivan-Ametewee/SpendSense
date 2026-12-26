@@ -123,6 +123,43 @@ export class CategoriesService {
     }
   }
 
+  /**
+   * Retires a category (spec §7.4). Defaults and categories used by any
+   * transaction are archived, so history keeps them; an unused custom
+   * category is deleted outright.
+   */
+  async archive(
+    userId: string,
+    categoryId: string,
+  ): Promise<{ id: string; outcome: 'ARCHIVED' | 'DELETED' }> {
+    const category = await this.owned(userId, categoryId);
+    const used = await this.prisma.transaction.count({
+      where: { userId, categoryId },
+      take: 1,
+    });
+    if (!category.isDefault && used === 0) {
+      try {
+        await this.prisma.transactionCategory.delete({
+          where: { id: categoryId },
+        });
+        return { id: categoryId, outcome: 'DELETED' };
+      } catch (error) {
+        // Referenced from elsewhere (or newly used): archive instead.
+        if (
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2003'
+        ) {
+          throw error;
+        }
+      }
+    }
+    await this.prisma.transactionCategory.update({
+      where: { id: categoryId },
+      data: { isActive: false },
+    });
+    return { id: categoryId, outcome: 'ARCHIVED' };
+  }
+
   private async owned(userId: string, categoryId: string) {
     const category = await this.prisma.transactionCategory.findFirst({
       where: { id: categoryId, userId },

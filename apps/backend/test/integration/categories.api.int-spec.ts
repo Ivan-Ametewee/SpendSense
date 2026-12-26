@@ -287,3 +287,113 @@ describe('PATCH /api/v1/categories/:categoryId (Task 3.1.5)', () => {
     expect((await findDefault(other, 'Health')).name).toBe('Health');
   });
 });
+
+describe('DELETE /api/v1/categories/:categoryId (Task 3.1.6)', () => {
+  const remove = (u: User, id: string) =>
+    as(u, http().delete(`/api/v1/categories/${id}`));
+
+  async function spendWith(u: User, categoryId: string) {
+    const account = (
+      await as(u, http().post('/api/v1/accounts'))
+        .send({
+          name: 'Cash',
+          accountType: 'CASH',
+          currency: 'GHS',
+          openingBalance: '1000',
+        })
+        .expect(201)
+    ).body.data;
+    const body = {
+      accountId: account.id,
+      categoryId,
+      type: 'EXPENSE',
+      amount: '100',
+      currency: 'GHS',
+      transactionDate: '2026-12-19T10:30:00Z',
+    };
+    const t = (
+      await as(u, http().post('/api/v1/transactions')).send(body).expect(201)
+    ).body.data;
+    return { account, t, body };
+  }
+
+  it('archives a used category, keeping history and blocking new use', async () => {
+    const me = await userWithProfile();
+    const cat = (
+      await as(me, http().post('/api/v1/categories'))
+        .send({ name: 'Susu', type: 'EXPENSE' })
+        .expect(201)
+    ).body.data;
+    const { t, body } = await spendWith(me, cat.id);
+
+    const res = await remove(me, cat.id).expect(200);
+    expect(res.body.data).toEqual({ id: cat.id, outcome: 'ARCHIVED' });
+    const history = await as(
+      me,
+      http().get(`/api/v1/transactions/${t.id}`),
+    ).expect(200);
+    expect(history.body.data.categoryId).toBe(cat.id);
+    const visible = (await list(me).expect(200)).body.data.map(
+      (c: Cat) => c.id,
+    );
+    expect(visible).not.toContain(cat.id);
+    await as(me, http().post('/api/v1/transactions')).send(body).expect(422);
+  });
+
+  it('archives default categories even when unused', async () => {
+    const me = await userWithProfile();
+    const gifts = await ctx.prisma.transactionCategory.findFirstOrThrow({
+      where: { userId: me.id, name: 'Gifts' },
+    });
+    const res = await remove(me, gifts.id).expect(200);
+    expect(res.body.data.outcome).toBe('ARCHIVED');
+    expect(
+      await ctx.prisma.transactionCategory.count({ where: { id: gifts.id } }),
+    ).toBe(1);
+  });
+
+  it('deletes an unused custom category', async () => {
+    const me = await userWithProfile();
+    const cat = (
+      await as(me, http().post('/api/v1/categories'))
+        .send({ name: 'Oops', type: 'INCOME' })
+        .expect(201)
+    ).body.data;
+    const res = await remove(me, cat.id).expect(200);
+    expect(res.body.data).toEqual({ id: cat.id, outcome: 'DELETED' });
+    expect(
+      await ctx.prisma.transactionCategory.count({ where: { id: cat.id } }),
+    ).toBe(0);
+  });
+
+  it('can be undone for archived categories via PATCH isActive', async () => {
+    const me = await userWithProfile();
+    const gifts = await ctx.prisma.transactionCategory.findFirstOrThrow({
+      where: { userId: me.id, name: 'Gifts' },
+    });
+    await remove(me, gifts.id).expect(200);
+    await as(me, http().patch(`/api/v1/categories/${gifts.id}`))
+      .send({ isActive: true })
+      .expect(200);
+    const visible = (await list(me).expect(200)).body.data.map(
+      (c: Cat) => c.id,
+    );
+    expect(visible).toContain(gifts.id);
+  });
+
+  it("cannot archive another user's category (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = await ctx.prisma.transactionCategory.findFirstOrThrow({
+      where: { userId: other.id, name: 'Gifts' },
+    });
+    await remove(me, theirs.id).expect(404);
+    expect(
+      (
+        await ctx.prisma.transactionCategory.findUniqueOrThrow({
+          where: { id: theirs.id },
+        })
+      ).isActive,
+    ).toBe(true);
+  });
+});

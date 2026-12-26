@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -42,5 +43,14 @@ export class CategoriesController {
     @Body() body: UpdateCategoryDto,
   ) {
     return ok(await this.categories.update(userId, categoryId, body));
+  }
+
+  /** Archives (or, if never used, deletes) a category. */
+  @Delete(':categoryId')
+  async archive(
+    @CurrentUserId() userId: string,
+    @Param('categoryId', ParseIdPipe) categoryId: string,
+  ) {
+    return ok(await this.categories.archive(userId, categoryId));
   }
 }

@@ -147,4 +147,26 @@ describe('Cross-user access', () => {
       request(server()).get(`/api/v1/transactions/${created.body.data.id}`),
     ).expect(404);
   });
+
+  it("cannot read, edit or archive another user's categories", async () => {
+    const bobs = await ctx.prisma.transactionCategory.findFirstOrThrow({
+      where: { userId: bob.id, name: 'Transport' },
+    });
+    const listed = await asAlice(
+      request(server()).get('/api/v1/categories'),
+    ).expect(200);
+    expect(listed.body.data.map((c: { id: string }) => c.id)).not.toContain(
+      bobs.id,
+    );
+    await asAlice(request(server()).patch(`/api/v1/categories/${bobs.id}`))
+      .send({ name: 'Hacked' })
+      .expect(404);
+    await asAlice(
+      request(server()).delete(`/api/v1/categories/${bobs.id}`),
+    ).expect(404);
+    const now = await ctx.prisma.transactionCategory.findUniqueOrThrow({
+      where: { id: bobs.id },
+    });
+    expect([now.name, now.isActive]).toEqual(['Transport', true]);
+  });
 });
