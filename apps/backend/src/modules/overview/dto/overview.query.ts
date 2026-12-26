@@ -23,3 +23,10 @@ export class SummaryQuery {
   })
   period?: PeriodKind;
 }
+
+/** GET /financial-overview/breakdown (spec §15.3). */
+export class BreakdownQuery extends OverviewQuery {
+  @IsOptional()
+  @IsIn(['INCOME', 'EXPENSE'], { message: 'type must be INCOME or EXPENSE.' })
+  type?: 'INCOME' | 'EXPENSE';
+}

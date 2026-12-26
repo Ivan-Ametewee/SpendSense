@@ -16,7 +16,9 @@ import {
   type Period,
   type PeriodKind,
 } from './domain/period.js';
+import { withPercentages, type CategoryShare } from './domain/breakdown.js';
 import { FinancialSummaryService } from './financial-summary.service.js';
+import { SpendingAnalysisService } from './spending-analysis.service.js';
 
 /** Days ahead that count as "upcoming" for obligations. */
 export const OBLIGATION_WINDOW_DAYS = 30;
@@ -51,6 +53,7 @@ export class FinancialOverviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly summary: FinancialSummaryService,
+    private readonly analysis: SpendingAnalysisService,
   ) {}
 
   async overview(
@@ -187,6 +190,32 @@ export class FinancialOverviewService {
     };
   }
 
+  /**
+   * Income or expenses in a period by category (spec §15.3): the default
+   * currency's breakdown, and any other currency's separately.
+   */
+  async breakdown(
+    userId: string,
+    type: 'INCOME' | 'EXPENSE',
+    period: Period,
+  ): Promise<{ primary: Breakdown; otherCurrencies: Breakdown[] }> {
+    const [prefs, rows] = await Promise.all([
+      this.prisma.userPreference.findUnique({ where: { userId } }),
+      type === 'INCOME'
+        ? this.analysis.incomeByCategory(userId, period)
+        : this.analysis.spendingByCategory(userId, period),
+    ]);
+    const primaryCurrency = prefs?.defaultCurrency ?? 'GHS';
+    const of = (currency: string): Breakdown => ({
+      currency,
+      ...withPercentages(rows.filter((r) => r.currency === currency)),
+    });
+    const others = [...new Set(rows.map((r) => r.currency))]
+      .filter((c) => c !== primaryCurrency)
+      .sort();
+    return { primary: of(primaryCurrency), otherCurrencies: others.map(of) };
+  }
+
   /** Income, expenses and net cash flow in a period, per currency. */
   async periodTotals(userId: string, period: Period): Promise<PeriodTotals[]> {
     const [income, expenses] = await Promise.all([
@@ -220,4 +249,10 @@ export interface PeriodSummary {
     incomeChangePercent: number | null;
     expensesChangePercent: number | null;
   })[];
+}
+
+export interface Breakdown {
+  currency: string;
+  total: bigint;
+  categories: CategoryShare[];
 }

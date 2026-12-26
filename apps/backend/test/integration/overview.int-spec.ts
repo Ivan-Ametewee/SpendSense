@@ -711,3 +711,114 @@ describe('Financial overview date ranges (Task 4.3.3)', () => {
     ).expect(400);
   });
 });
+
+describe('GET /api/v1/financial-overview/breakdown (Task 4.3.4)', () => {
+  async function categorised() {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '900000');
+    const cats = (await as(me, http().get('/api/v1/categories')).expect(200))
+      .body.data as {
+      id: string;
+      name: string;
+    }[];
+    const cat = (name: string) => cats.find((c) => c.name === name)!.id;
+    const post = (
+      type: string,
+      amount: string,
+      at: string,
+      categoryId?: string,
+    ) =>
+      as(me, http().post('/api/v1/transactions'))
+        .send({
+          accountId: bank,
+          type,
+          amount,
+          currency: 'GHS',
+          transactionDate: at,
+          categoryId,
+        })
+        .expect(201);
+    return { me, cat, post };
+  }
+
+  it('breaks expenses down by category with exact amounts and percentages', async () => {
+    const { me, cat, post } = await categorised();
+    const food = cat('Food & groceries');
+    const transport = cat('Transport');
+    await post('EXPENSE', '100000', '2026-12-02T10:00:00Z', food);
+    await post('EXPENSE', '50000', '2026-12-03T10:00:00Z', transport);
+    await post('EXPENSE', '200000', '2026-12-31T23:59:59.999Z');
+    await post('EXPENSE', '9999', '2027-01-01T00:00:00Z', food); // outside
+    await post('INCOME', '500000', '2026-12-05T10:00:00Z');
+    const res = await as(
+      me,
+      http().get(
+        '/api/v1/financial-overview/breakdown?startDate=2026-12-01&endDate=2026-12-31&type=EXPENSE',
+      ),
+    ).expect(200);
+    expect(res.body.data).toEqual({
+      type: 'EXPENSE',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      currency: 'GHS',
+      total: '350000',
+      categories: [
+        {
+          categoryId: null,
+          name: 'Uncategorized',
+          amount: '200000',
+          percentage: 57.14,
+        },
+        {
+          categoryId: food,
+          name: 'Food & groceries',
+          amount: '100000',
+          percentage: 28.57,
+        },
+        {
+          categoryId: transport,
+          name: 'Transport',
+          amount: '50000',
+          percentage: 14.29,
+        },
+      ],
+      otherCurrencies: [],
+    });
+  });
+
+  it('breaks income down by category as positive amounts', async () => {
+    const { me, post } = await categorised();
+    await post('INCOME', '500000', '2026-12-05T10:00:00Z');
+    const res = await as(
+      me,
+      http().get(
+        '/api/v1/financial-overview/breakdown?startDate=2026-12-01&endDate=2026-12-31&type=INCOME',
+      ),
+    ).expect(200);
+    expect(res.body.data).toMatchObject({
+      total: '500000',
+      categories: [{ amount: '500000', percentage: 100 }],
+    });
+  });
+
+  it('defaults to this month’s expenses and is empty without data', async () => {
+    const { me } = await categorised();
+    const res = await as(
+      me,
+      http().get('/api/v1/financial-overview/breakdown'),
+    ).expect(200);
+    expect(res.body.data).toMatchObject({
+      type: 'EXPENSE',
+      total: '0',
+      categories: [],
+    });
+  });
+
+  it('rejects an unknown type', async () => {
+    const { me } = await categorised();
+    await as(
+      me,
+      http().get('/api/v1/financial-overview/breakdown?type=TRANSFER'),
+    ).expect(400);
+  });
+});

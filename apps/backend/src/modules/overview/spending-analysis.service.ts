@@ -39,10 +39,30 @@ export class SpendingAnalysisService {
    * category is reported as "Uncategorized", so the rows add up to the
    * period's total expenses.
    */
-  async spendingByCategory(
+  spendingByCategory(
     userId: string,
     period: Period,
     db: DbClient = this.prisma,
+  ): Promise<CategoryTotal[]> {
+    return this.byCategory(userId, SystemAccountCode.EXPENSES, 1n, period, db);
+  }
+
+  /** Posted income in a period per category, as positive amounts. */
+  incomeByCategory(
+    userId: string,
+    period: Period,
+    db: DbClient = this.prisma,
+  ): Promise<CategoryTotal[]> {
+    return this.byCategory(userId, SystemAccountCode.INCOME, -1n, period, db);
+  }
+
+  /** Net flow of one system ledger per transaction category and currency. */
+  protected async byCategory(
+    userId: string,
+    code: string,
+    sign: 1n | -1n,
+    period: Period,
+    db: DbClient,
   ): Promise<CategoryTotal[]> {
     const rows = await db.$queryRaw<
       {
@@ -62,7 +82,7 @@ export class SpendingAnalysisService {
       WHERE je.user_id = ${userId}::uuid
         AND la.user_id = ${userId}::uuid
         AND je.status = 'POSTED'
-        AND la.code = ${SystemAccountCode.EXPENSES}
+        AND la.code = ${code}
         AND je.entry_date >= ${period.from}
         AND je.entry_date < ${period.to}
       GROUP BY t.category_id, c.name, jl.currency`;
@@ -72,7 +92,7 @@ export class SpendingAnalysisService {
         categoryId: r.category_id,
         name: r.name ?? 'Uncategorized',
         currency: r.currency,
-        amount: r.amount,
+        amount: r.amount * sign,
       }))
       .sort(
         (a, b) =>

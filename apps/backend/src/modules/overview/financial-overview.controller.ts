@@ -4,10 +4,15 @@ import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { ok } from '../../common/http/api-response.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
-import { daysPeriod, type Period } from './domain/period.js';
-import { OverviewQuery, SummaryQuery } from './dto/overview.query.js';
+import { daysPeriod, monthPeriod, type Period } from './domain/period.js';
+import {
+  BreakdownQuery,
+  OverviewQuery,
+  SummaryQuery,
+} from './dto/overview.query.js';
 import { FinancialOverviewService } from './financial-overview.service.js';
 import {
+  toBreakdownView,
   toFinancialOverviewView,
   toPeriodSummaryView,
 } from './financial-overview.view.js';
@@ -25,6 +30,25 @@ export class FinancialOverviewController {
     return ok(
       toFinancialOverviewView(
         await this.overview.overview(userId, { range: dateRange(query) }),
+      ),
+    );
+  }
+
+  /**
+   * Income or expenses by category (§15.3). Defaults: EXPENSE, this month.
+   */
+  @Get('breakdown')
+  async breakdown(
+    @CurrentUserId() userId: string,
+    @Query() query: BreakdownQuery,
+  ) {
+    const type = query.type ?? 'EXPENSE';
+    const period = dateRange(query) ?? monthPeriod(new Date());
+    return ok(
+      toBreakdownView(
+        type,
+        period,
+        await this.overview.breakdown(userId, type, period),
       ),
     );
   }

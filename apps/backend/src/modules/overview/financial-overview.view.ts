@@ -1,6 +1,7 @@
 import { formatDateOnly } from '../../common/validation/date-only.js';
 import type { Period } from './domain/period.js';
 import type {
+  Breakdown,
   CurrencyOverview,
   FinancialOverview,
   PeriodSummary,
@@ -89,5 +90,32 @@ export function toPeriodSummaryView(s: PeriodSummary) {
       incomeChangePercent: t.incomeChangePercent,
       expensesChangePercent: t.expensesChangePercent,
     })),
+  };
+}
+
+function breakdownView(b: Breakdown) {
+  return {
+    currency: b.currency,
+    total: b.total.toString(),
+    categories: b.categories.map((c) => ({
+      categoryId: c.categoryId,
+      name: c.name,
+      amount: c.amount.toString(),
+      percentage: c.percentage,
+    })),
+  };
+}
+
+/** api-specification.md §15.3. */
+export function toBreakdownView(
+  type: string,
+  period: Period,
+  b: { primary: Breakdown; otherCurrencies: Breakdown[] },
+) {
+  return {
+    type,
+    ...toPeriodView(period),
+    ...breakdownView(b.primary),
+    otherCurrencies: b.otherCurrencies.map(breakdownView),
   };
 }
