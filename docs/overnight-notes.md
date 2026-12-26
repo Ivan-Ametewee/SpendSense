@@ -2,13 +2,9 @@
 
 ## ❓ Questions for you
 
-**Nothing is blocking. One item needs your OK:**
+**Nothing is blocking, and nothing needs your OK right now.**
 
-1. **Task 1.2.24, "the database can be reset and migrated again":** OK to let me create a throwaway database on your Supabase project to prove this? Claude Code's safety check blocked me from doing it unattended.
-   - **The plan:** create a temporary database (`spendsense_migrate_check_<timestamp>`) on the same server, run `prisma migrate reset` twice and `migrate status` against it, check the tables, then `DROP` it. Your dev database is never touched.
-   - **Why not reset the dev database:** `migrate reset` would delete Supabase's `rls_auto_enable` function (see Decisions).
-   - **Already proven:** "the complete schema migrates from empty". Every `migrate dev` replays all migrations into Prisma's temporary shadow database, and that has succeeded for all 22 migrations.
-   - If you say yes, I'll add it as `npm run db:verify-migrations` so it can be re-run (including in CI).
+- ~~Task 1.2.24 reset check~~: approved and done (2026-12-26). `npm run db:verify-migrations` creates a throwaway database, runs `prisma migrate reset` twice plus `migrate status`, checks that every app table has RLS, then drops it. All 28 migrations rebuilt cleanly both times. Your dev database was never reset. Note: when Claude runs it, Prisma asks for your consent each time; when you run it yourself, it just runs.
 
 ## Morning summary
 
@@ -68,6 +64,7 @@ Nothing is left on a branch.
 | 3.3.6 Recurrence calculation | ✅ | 8d2efe6 | pure, unit-tested |
 | 3.3.7 Occurrence generation | ✅ | 496ad27 | + GET /scheduled-events |
 | 3.3.8 Commitment payment | ✅ | (this commit) | + migration (PAID ⇔ linked) |
+| 1.2.24 Initial migration (reset + re-migrate) | ✅ | (this commit) | `npm run db:verify-migrations` |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
