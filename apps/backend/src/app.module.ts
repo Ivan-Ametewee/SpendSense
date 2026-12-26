@@ -8,6 +8,7 @@ import { IdempotencyModule } from './infrastructure/idempotency/idempotency.modu
 import { AccountingModule } from './modules/accounting/accounting.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { TransactionsModule } from './modules/transactions/transactions.module.js';
+import { CategoriesModule } from './modules/categories/categories.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { PreferencesModule } from './modules/preferences/preferences.module.js';
@@ -35,6 +36,7 @@ import { UsersModule } from './modules/users/users.module.js';
     AccountingModule,
     AccountsModule,
     TransactionsModule,
+    CategoriesModule,
   ],
 })
 export class AppModule {}

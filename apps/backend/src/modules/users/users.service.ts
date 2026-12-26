@@ -4,6 +4,7 @@ import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ChartOfAccountsService } from '../accounting/application/services/chart-of-accounts.service.js';
+import { CategoriesService } from '../categories/categories.service.js';
 import type { SupabaseIdentity } from '../auth/supabase-jwt.verifier.js';
 import type { CreateProfileDto } from './dto/create-profile.dto.js';
 import type { UpdateProfileDto } from './dto/update-profile.dto.js';
@@ -29,6 +30,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly chartOfAccounts: ChartOfAccountsService,
+    private readonly categories: CategoriesService,
   ) {}
 
   /** The profile of `userId` — always the authenticated user's own id. */
@@ -100,6 +102,7 @@ export class UsersService {
           profile.preference!.defaultCurrency,
           tx,
         );
+        await this.categories.initializeDefaults(profile.id, tx);
         const { preference: _preference, ...rest } = profile;
         return rest;
       });

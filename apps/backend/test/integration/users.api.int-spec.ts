@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { DEFAULT_INCOME_CATEGORIES } from '../../src/modules/categories/domain/default-categories.js';
 import { createApiApp } from './api-app.js';
 
 let ctx: Awaited<ReturnType<typeof createApiApp>>;
@@ -79,6 +80,25 @@ describe('POST /api/v1/users/me', () => {
       where: { userId: me.id, isSystem: true },
     });
     expect(chart).toBe(10);
+  });
+
+  it('provisions the default income categories (Task 3.1.1)', async () => {
+    const me = await ctx.newUser();
+    await request(ctx.app.getHttpServer())
+      .post('/api/v1/users/me')
+      .set('Authorization', `Bearer ${me.token}`)
+      .send({})
+      .expect(201);
+    const income = await ctx.prisma.transactionCategory.findMany({
+      where: { userId: me.id, type: 'INCOME' },
+      orderBy: { name: 'asc' },
+    });
+    expect(income.map((c) => c.name)).toEqual(
+      DEFAULT_INCOME_CATEGORIES.map((c) => c.name).sort((a, b) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      ),
+    );
+    expect(income.every((c) => c.isDefault && c.isActive)).toBe(true);
   });
 
   it('prevents duplicate profiles (409 DUPLICATE_OPERATION)', async () => {
