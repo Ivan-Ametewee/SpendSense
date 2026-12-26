@@ -29,6 +29,16 @@ describe('App (e2e)', () => {
       .expect({ status: 'ok', service: 'spendsense-backend' });
   });
 
+  it('GET /api/v1/health/ready returns 503 without leaking details when the database is unreachable', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/health/ready')
+      .expect(503);
+    expect(res.body).toEqual({
+      status: 'error',
+      checks: { database: 'down', redis: 'not_configured' },
+    });
+  });
+
   it('does not serve routes without the /api/v1 prefix', () => {
     return request(app.getHttpServer()).get('/health').expect(404);
   });
