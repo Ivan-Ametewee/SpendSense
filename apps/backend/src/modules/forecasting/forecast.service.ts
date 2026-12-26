@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { AppException } from '../../common/exceptions/app.exception.js';
+import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { today } from '../commitments/occurrence-generator.service.js';
 import {
@@ -117,4 +119,44 @@ export class ForecastService {
       });
     });
   }
+
+  /** One of the user's forecasts, with its points (Task 5.3.10). */
+  async get(userId: string, forecastId: string) {
+    const forecast = await this.prisma.forecast.findFirst({
+      where: { id: forecastId, userId },
+      include: { points: { orderBy: { pointDate: 'asc' } } },
+    });
+    if (!forecast) throw notFound('We could not find that forecast.');
+    return forecast;
+  }
+
+  /** The user's most recent forecast, optionally for one horizon. */
+  async latest(userId: string, horizonDays?: number) {
+    const forecast = await this.prisma.forecast.findFirst({
+      where: { userId, status: 'COMPLETED', horizonDays },
+      orderBy: { version: 'desc' },
+      include: { points: { orderBy: { pointDate: 'asc' } } },
+    });
+    if (!forecast) {
+      throw notFound('There is no forecast yet. Generate one first.');
+    }
+    return forecast;
+  }
+
+  /** The user's forecasts, newest first, without points. */
+  history(userId: string, limit: number) {
+    return this.prisma.forecast.findMany({
+      where: { userId },
+      orderBy: { version: 'desc' },
+      take: limit,
+    });
+  }
+}
+
+function notFound(message: string) {
+  return new AppException(
+    ErrorCode.RESOURCE_NOT_FOUND,
+    message,
+    HttpStatus.NOT_FOUND,
+  );
 }

@@ -162,3 +162,118 @@ describe('Forecast persistence (Task 5.3.9)', () => {
     expect(all.map((f) => f.version).sort((a, b) => a - b)).toEqual([1, 2, 3]);
   });
 });
+
+describe('Forecast endpoints (Task 5.3.10)', () => {
+  it('POST /cash-flow/forecast returns the spec 16.1 shape', async () => {
+    const { me } = await household();
+    const res = await as(me, http().post('/api/v1/cash-flow/forecast'))
+      .send({
+        horizonDays: 30,
+        currency: 'GHS',
+        granularity: 'DAILY',
+        includeExpectedIncome: true,
+        includePlannedExpenses: true,
+      })
+      .expect(201);
+    const data = res.body.data;
+    expect(data).toMatchObject({
+      forecastId: expect.any(String),
+      snapshotId: expect.any(String),
+      status: 'COMPLETED',
+      currency: 'GHS',
+      horizonDays: 30,
+      startingBalance: '250000',
+      lowestProjectedBalance: '150000',
+      shortfallRisk: false,
+      riskDate: null,
+      version: 1,
+      engineVersion: 'cash-flow/1.0.0',
+      granularity: 'DAILY',
+      calculatedAt: expect.any(String),
+    });
+    expect(data.points).toHaveLength(30);
+    expect(data.points[3]).toEqual({
+      date: day(3),
+      projectedBalance: '150000',
+      projectedInflow: '0',
+      projectedOutflow: '100000',
+    });
+  });
+
+  it('reads the latest, by id (any granularity) and the history', async () => {
+    const { me } = await household();
+    const first = (
+      await as(me, http().post('/api/v1/cash-flow/forecast'))
+        .send({ horizonDays: 7 })
+        .expect(201)
+    ).body.data;
+    const second = (
+      await as(me, http().post('/api/v1/cash-flow/forecast'))
+        .send({ horizonDays: 30 })
+        .expect(201)
+    ).body.data;
+    const latest = await as(
+      me,
+      http().get('/api/v1/cash-flow/forecast/latest'),
+    ).expect(200);
+    expect(latest.body.data.forecastId).toBe(second.forecastId);
+    const latest7 = await as(
+      me,
+      http().get('/api/v1/cash-flow/forecast/latest?horizonDays=7'),
+    ).expect(200);
+    expect(latest7.body.data.forecastId).toBe(first.forecastId);
+    const weekly = await as(
+      me,
+      http().get(
+        `/api/v1/cash-flow/forecast/${second.forecastId}?granularity=WEEKLY`,
+      ),
+    ).expect(200);
+    expect(weekly.body.data.granularity).toBe('WEEKLY');
+    expect(weekly.body.data.points.length).toBeLessThanOrEqual(6);
+    expect(weekly.body.data.points.at(-1).projectedBalance).toBe(
+      second.points.at(-1).projectedBalance,
+    );
+    const history = await as(
+      me,
+      http().get('/api/v1/cash-flow/forecast/history?limit=20'),
+    ).expect(200);
+    expect(
+      history.body.data.map((f: { version: number }) => f.version),
+    ).toEqual([2, 1]);
+    expect(history.body.data[0].points).toBeUndefined();
+  });
+
+  it('404s for no forecast yet and for another user’s forecast', async () => {
+    const { me } = await household();
+    await as(me, http().get('/api/v1/cash-flow/forecast/latest')).expect(404);
+    const other = await household();
+    const theirs = (
+      await as(other.me, http().post('/api/v1/cash-flow/forecast'))
+        .send({})
+        .expect(201)
+    ).body.data;
+    await as(
+      me,
+      http().get(`/api/v1/cash-flow/forecast/${theirs.forecastId}`),
+    ).expect(404);
+    await as(me, http().get('/api/v1/cash-flow/forecast/not-a-uuid')).expect(
+      404,
+    );
+  });
+
+  it('validates requests', async () => {
+    const { me } = await household();
+    await as(me, http().post('/api/v1/cash-flow/forecast'))
+      .send({ horizonDays: 45 })
+      .expect(400);
+    await as(
+      me,
+      http().get('/api/v1/cash-flow/forecast/history?limit=0'),
+    ).expect(400);
+    await as(
+      me,
+      http().get('/api/v1/cash-flow/forecast/latest?granularity=HOURLY'),
+    ).expect(400);
+    await http().post('/api/v1/cash-flow/forecast').send({}).expect(401);
+  });
+});

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AccountingModule } from '../accounting/accounting.module.js';
 import { CommitmentsModule } from '../commitments/commitments.module.js';
 import { OverviewModule } from '../overview/overview.module.js';
+import { ForecastController } from './forecast.controller.js';
 import { ForecastService } from './forecast.service.js';
 import { SnapshotService } from './snapshot.service.js';
 
@@ -11,6 +12,7 @@ import { SnapshotService } from './snapshot.service.js';
  */
 @Module({
   imports: [AccountingModule, CommitmentsModule, OverviewModule],
+  controllers: [ForecastController],
   providers: [SnapshotService, ForecastService],
   exports: [SnapshotService, ForecastService],
 })
