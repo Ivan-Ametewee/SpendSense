@@ -25,5 +25,27 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  preference UserPreference?
+
   @@map("users")
+}
+
+/// Per-user settings: currency, timezone and application preferences.
+model UserPreference {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @map("user_id") @db.Uuid
+
+  defaultCurrency String @default("GHS") @map("default_currency") @db.VarChar(3)
+  timezone        String @default("Africa/Accra")
+  /// Minimum balance the user wants to keep, in minor units.
+  safetyBuffer    BigInt @default(0) @map("safety_buffer")
+  /// Day the week starts on: 0 = Sunday ... 6 = Saturday (default 1 = Monday).
+  weekStartsOn    Int    @default(1) @map("week_starts_on")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
 }
