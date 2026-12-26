@@ -166,6 +166,24 @@ enum MessageRole {
   TOOL
 }
 
+enum NotificationType {
+  UPCOMING_BILL
+  CASH_SHORTFALL
+  INCOME_DELAY
+  SAFETY_BUFFER_BREACH
+  SAVINGS_MILESTONE
+  SPENDING_ALERT
+  GENERAL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  READ
+  FAILED
+  DISMISSED
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -196,6 +214,7 @@ model User {
   snapshots       FinancialSnapshot[]
   forecasts       Forecast[]
   conversations   Conversation[]
+  notifications   Notification[]
 
   @@map("users")
 }
@@ -928,4 +947,34 @@ model AIMessage {
 
   @@index([conversationId, createdAt])
   @@map("ai_messages")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+/// An in-app/push notification. Unread = `readAt` is null; reading sets
+/// `readAt` and status READ.
+model Notification {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  type   NotificationType
+  status NotificationStatus @default(PENDING)
+
+  title   String
+  message String
+
+  data Json?
+
+  scheduledAt DateTime? @map("scheduled_at") @db.Timestamptz(3)
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, status, createdAt])
+  @@map("notifications")
 }
