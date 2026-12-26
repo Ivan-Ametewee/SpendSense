@@ -64,6 +64,45 @@ export class JournalService {
     });
   }
 
+  /**
+   * Posts a DRAFT entry: re-validates its stored lines, then flips the status
+   * with a conditional update so concurrent attempts cannot post twice.
+   * Runs atomically (inside `db` if given, else its own transaction).
+   */
+  post(userId: string, entryId: string, db?: DbClient) {
+    return db
+      ? this.postWithin(userId, entryId, db)
+      : this.prisma.$transaction((tx) => this.postWithin(userId, entryId, tx));
+  }
+
+  private async postWithin(userId: string, entryId: string, db: DbClient) {
+    const entry = await db.journalEntry.findFirst({
+      where: { id: entryId, userId },
+      include: { lines: true },
+    });
+    if (!entry) throw notFound();
+    if (entry.status !== 'DRAFT') throw alreadyPosted();
+
+    await this.validate(
+      userId,
+      {
+        description: entry.description,
+        entryDate: entry.entryDate,
+        currency: entry.currency,
+        lines: entry.lines,
+      },
+      db,
+    );
+
+    const postedAt = new Date();
+    const { count } = await db.journalEntry.updateMany({
+      where: { id: entryId, userId, status: 'DRAFT' },
+      data: { status: 'POSTED', postedAt },
+    });
+    if (count !== 1) throw alreadyPosted();
+    return { ...entry, status: 'POSTED' as const, postedAt };
+  }
+
   /** Full validation: line shape, ledger references and balance. */
   private async validate(
     userId: string,
@@ -104,6 +143,14 @@ export function toAppException(error: unknown): unknown {
     );
   }
   return error;
+}
+
+function alreadyPosted() {
+  return new AppException(
+    ErrorCode.TRANSACTION_ALREADY_POSTED,
+    'This entry has already been posted.',
+    HttpStatus.CONFLICT,
+  );
 }
 
 function notFound() {

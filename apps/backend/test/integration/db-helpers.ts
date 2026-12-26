@@ -165,3 +165,25 @@ export async function setupLedger(tx: Tx) {
     transaction,
   };
 }
+
+/**
+ * Removes all accounting and financial rows of a test user created with
+ * committed (non-rolled-back) data, then the user.
+ */
+export async function purgeUserLedgerData(
+  prisma: PrismaClient,
+  userId: string,
+) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(
+      `SET LOCAL spendsense.allow_ledger_purge = 'on'`,
+    );
+    await tx.journalLine.deleteMany({ where: { journalEntry: { userId } } });
+    await tx.journalEntry.deleteMany({ where: { userId } });
+    await tx.transaction.deleteMany({ where: { userId } });
+    await tx.ledgerAccount.deleteMany({ where: { userId } });
+    await tx.account.deleteMany({ where: { userId } });
+    await tx.userPreference.deleteMany({ where: { userId } });
+    await tx.user.delete({ where: { id: userId } });
+  });
+}

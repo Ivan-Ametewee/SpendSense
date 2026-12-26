@@ -114,3 +114,70 @@ describe('JournalService.createDraft', () => {
       expect(e.code).toBe('RESOURCE_NOT_FOUND');
     }));
 });
+
+describe('JournalService.post', () => {
+  it('posts a valid draft and its effect appears in posted totals', () =>
+    withRollback(prisma, async (tx) => {
+      const l = await setupLedger(tx);
+      const draft = await journal.createDraft(
+        l.user.id,
+        l.transaction.id,
+        expenseEntry(l),
+        tx,
+      );
+      const posted = await journal.post(l.user.id, draft.id, tx);
+      expect(posted.status).toBe('POSTED');
+      expect(posted.postedAt).toBeInstanceOf(Date);
+      expect(await postedTotal(tx, l.expenses.id)).toBe(2550n);
+      expect(await postedTotal(tx, l.cash.id)).toBe(-2550n);
+    }));
+
+  it('refuses to post an invalid entry (e.g. lines tampered into imbalance)', () =>
+    withRollback(prisma, async (tx) => {
+      const l = await setupLedger(tx);
+      const draft = await journal.createDraft(
+        l.user.id,
+        l.transaction.id,
+        expenseEntry(l),
+        tx,
+      );
+      await tx.journalLine.updateMany({
+        where: { journalEntryId: draft.id, ledgerAccountId: l.cash.id },
+        data: { creditAmount: 1n },
+      });
+      const e = await rejection(journal.post(l.user.id, draft.id, tx));
+      expect(e.code).toBe('ACCOUNTING_VALIDATION_FAILED');
+      const still = await tx.journalEntry.findUniqueOrThrow({
+        where: { id: draft.id },
+      });
+      expect(still.status).toBe('DRAFT');
+    }));
+
+  it('refuses to post twice', () =>
+    withRollback(prisma, async (tx) => {
+      const l = await setupLedger(tx);
+      const draft = await journal.createDraft(
+        l.user.id,
+        l.transaction.id,
+        expenseEntry(l),
+        tx,
+      );
+      await journal.post(l.user.id, draft.id, tx);
+      const e = await rejection(journal.post(l.user.id, draft.id, tx));
+      expect(e.code).toBe('TRANSACTION_ALREADY_POSTED');
+    }));
+
+  it("cannot post another user's entry", () =>
+    withRollback(prisma, async (tx) => {
+      const l = await setupLedger(tx);
+      const other = await createUser(tx);
+      const draft = await journal.createDraft(
+        l.user.id,
+        l.transaction.id,
+        expenseEntry(l),
+        tx,
+      );
+      const e = await rejection(journal.post(other.id, draft.id, tx));
+      expect(e.code).toBe('RESOURCE_NOT_FOUND');
+    }));
+});
