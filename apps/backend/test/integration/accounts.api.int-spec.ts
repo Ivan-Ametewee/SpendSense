@@ -290,3 +290,102 @@ describe('PATCH /api/v1/accounts/:accountId', () => {
     await patch(me.token, crypto.randomUUID(), { name: 'X' }).expect(404);
   });
 });
+
+describe('Opening balance', () => {
+  async function postedLines(accountId: string) {
+    const ledger = await ctx.prisma.ledgerAccount.findUniqueOrThrow({
+      where: { financialAccountId: accountId },
+    });
+    const entries = await ctx.prisma.journalEntry.findMany({
+      where: { lines: { some: { ledgerAccountId: ledger.id } } },
+      include: {
+        lines: { include: { ledgerAccount: true } },
+        transaction: true,
+      },
+    });
+    return { ledger, entries };
+  }
+
+  it('posts a balanced entry against opening balance equity', async () => {
+    const me = await userWithProfile();
+    const res = await createAccount(me.token, {
+      name: 'MTN Mobile Money',
+      accountType: 'MOBILE_MONEY',
+      currency: 'GHS',
+      openingBalance: '250000',
+    }).expect(201);
+    expect(res.body.data.openingBalance).toBe('250000');
+
+    const { ledger, entries } = await postedLines(res.body.data.id);
+    expect(entries).toHaveLength(1);
+    const [entry] = entries;
+    expect(entry!.status).toBe('POSTED');
+    expect(entry!.transaction).toMatchObject({
+      type: 'ADJUSTMENT',
+      source: 'SYSTEM',
+      status: 'POSTED',
+      amount: 250000n,
+      accountId: res.body.data.id,
+    });
+    const byCode = Object.fromEntries(
+      entry!.lines.map((l) => [
+        l.ledgerAccount.code,
+        [l.debitAmount, l.creditAmount],
+      ]),
+    );
+    expect(byCode).toEqual({
+      [ledger.code]: [250000n, 0n],
+      '3000': [0n, 250000n],
+    });
+  });
+
+  it.each([undefined, '0'])(
+    'posts nothing when the opening balance is %s',
+    async (openingBalance) => {
+      const me = await userWithProfile();
+      const res = await createAccount(me.token, {
+        name: 'Wallet',
+        accountType: 'CASH',
+        currency: 'GHS',
+        openingBalance,
+      }).expect(201);
+      expect(res.body.data.openingBalance).toBe('0');
+      expect((await postedLines(res.body.data.id)).entries).toEqual([]);
+    },
+  );
+
+  it.each(['-100', '25.50', 'lots'])(
+    'rejects %j (400)',
+    async (openingBalance) => {
+      const me = await userWithProfile();
+      await createAccount(me.token, {
+        name: 'Wallet',
+        accountType: 'CASH',
+        currency: 'GHS',
+        openingBalance,
+      }).expect(400);
+      expect(await ctx.prisma.account.count({ where: { userId: me.id } })).toBe(
+        0,
+      );
+    },
+  );
+
+  it('creates nothing if the opening balance cannot be posted', async () => {
+    const me = await userWithProfile();
+    await ctx.prisma.ledgerAccount.deleteMany({
+      where: { userId: me.id, code: '3000' },
+    });
+    await createAccount(me.token, {
+      name: 'Wallet',
+      accountType: 'CASH',
+      currency: 'GHS',
+      openingBalance: '100',
+    }).expect(422);
+    expect(await ctx.prisma.account.count({ where: { userId: me.id } })).toBe(
+      0,
+    );
+    expect(
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+    ).toBe(0);
+  });
+});

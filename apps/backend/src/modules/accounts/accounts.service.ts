@@ -5,6 +5,9 @@ import { isSupportedCurrency } from '../../common/money/currencies.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ChartOfAccountsService } from '../accounting/application/services/chart-of-accounts.service.js';
+import { JournalService } from '../accounting/application/services/journal.service.js';
+import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
+import type { DbClient } from '../../infrastructure/database/db-client.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import type { ListAccountsQuery } from './dto/list-accounts.query.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
@@ -26,11 +29,13 @@ export class AccountsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly chart: ChartOfAccountsService,
+    private readonly journal: JournalService,
   ) {}
 
   /** Creates a financial account together with its ledger account. */
   async create(userId: string, input: CreateAccountDto): Promise<AccountView> {
     assertSupportedCurrency(input.currency);
+    const openingBalance = BigInt(input.openingBalance ?? '0');
     try {
       const account = await this.prisma.$transaction(async (tx) => {
         const created = await tx.account.create({
@@ -39,9 +44,16 @@ export class AccountsService {
             name: input.name,
             accountType: input.accountType,
             currency: input.currency,
+            openingBalance,
           },
         });
-        await this.chart.createFinancialAccountLedger(created, tx);
+        const ledger = await this.chart.createFinancialAccountLedger(
+          created,
+          tx,
+        );
+        if (openingBalance > 0n) {
+          await this.postOpeningBalance(created, ledger.id, tx);
+        }
         return created;
       });
       return toView(account);
@@ -58,6 +70,65 @@ export class AccountsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Records money already in a new account: a SYSTEM adjustment transaction
+   * whose posted entry debits the account and credits opening balance equity.
+   */
+  private async postOpeningBalance(
+    account: AccountRow,
+    ledgerAccountId: string,
+    tx: DbClient,
+  ) {
+    const equity = await tx.ledgerAccount.findFirst({
+      where: {
+        userId: account.userId,
+        code: SystemAccountCode.OPENING_BALANCE_EQUITY,
+        currency: account.currency,
+      },
+      select: { id: true },
+    });
+    if (!equity) {
+      throw new AppException(
+        ErrorCode.ACCOUNTING_VALIDATION_FAILED,
+        'Opening balance equity is missing from your chart of accounts.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    const amount = account.openingBalance.toString();
+    const transaction = await tx.transaction.create({
+      data: {
+        userId: account.userId,
+        accountId: account.id,
+        type: 'ADJUSTMENT',
+        source: 'SYSTEM',
+        status: 'POSTED',
+        amount: account.openingBalance,
+        currency: account.currency,
+        description: 'Opening balance',
+        transactionDate: account.createdAt,
+      },
+    });
+    const draft = await this.journal.createDraft(
+      account.userId,
+      transaction.id,
+      {
+        description: `Opening balance: ${account.name}`,
+        entryDate: account.createdAt,
+        currency: account.currency,
+        lines: [
+          { ledgerAccountId, debitAmount: amount, currency: account.currency },
+          {
+            ledgerAccountId: equity.id,
+            creditAmount: amount,
+            currency: account.currency,
+          },
+        ],
+      },
+      tx,
+    );
+    await this.journal.post(account.userId, draft.id, tx);
   }
 
   /** The user's accounts, oldest first, optionally filtered. */
