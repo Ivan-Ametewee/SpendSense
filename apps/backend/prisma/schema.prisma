@@ -130,15 +130,16 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  preference     UserPreference?
-  accounts       Account[]
-  ledgerAccounts LedgerAccount[]
-  journalEntries JournalEntry[]
-  transactions   Transaction[]
-  categories     TransactionCategory[]
-  incomeSources  IncomeSource[]
-  expectedIncome ExpectedIncome[]
-  commitments    FinancialCommitment[]
+  preference      UserPreference?
+  accounts        Account[]
+  ledgerAccounts  LedgerAccount[]
+  journalEntries  JournalEntry[]
+  transactions    Transaction[]
+  categories      TransactionCategory[]
+  incomeSources   IncomeSource[]
+  expectedIncome  ExpectedIncome[]
+  commitments     FinancialCommitment[]
+  scheduledEvents ScheduledEvent[]
 
   @@map("users")
 }
@@ -323,6 +324,8 @@ model Transaction {
   reversedBy   Transaction?         @relation("TransactionReversal", fields: [reversedById], references: [id])
   reversalOf   Transaction?         @relation("TransactionReversal")
   journalEntry JournalEntry?
+  /// Scheduled occurrence this transaction settled, if any.
+  settledEvent ScheduledEvent?
 
   @@unique([userId, idempotencyKey])
   @@index([userId, transactionDate(sort: Desc)])
@@ -409,8 +412,9 @@ model ExpectedIncome {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user         User          @relation(fields: [userId], references: [id])
-  incomeSource IncomeSource? @relation(fields: [incomeSourceId], references: [id])
+  user           User            @relation(fields: [userId], references: [id])
+  incomeSource   IncomeSource?   @relation(fields: [incomeSourceId], references: [id])
+  scheduledEvent ScheduledEvent?
 
   @@index([userId, expectedDate])
   @@index([userId, status])
@@ -444,9 +448,46 @@ model FinancialCommitment {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user User @relation(fields: [userId], references: [id])
+  user   User             @relation(fields: [userId], references: [id])
+  events ScheduledEvent[]
 
   @@index([userId, nextDueDate])
   @@index([userId, status])
   @@map("financial_commitments")
+}
+
+/// One dated future occurrence of income or expense, generated from a
+/// commitment or expected income. Reconciled with the actual transaction
+/// once it happens (it must not stay "expected" after payment).
+model ScheduledEvent {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  /// INCOME or EXPENSE only (DB CHECK).
+  type TransactionType
+
+  commitmentId     String? @map("commitment_id") @db.Uuid
+  expectedIncomeId String? @unique @map("expected_income_id") @db.Uuid
+
+  amount   BigInt
+  currency String @db.VarChar(3)
+
+  dueDate DateTime             @map("due_date") @db.Date
+  status  FinancialEventStatus @default(EXPECTED)
+
+  actualTransactionId String? @unique @map("actual_transaction_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user              User                 @relation(fields: [userId], references: [id])
+  commitment        FinancialCommitment? @relation(fields: [commitmentId], references: [id])
+  expectedIncome    ExpectedIncome?      @relation(fields: [expectedIncomeId], references: [id])
+  actualTransaction Transaction?         @relation(fields: [actualTransactionId], references: [id])
+
+  /// One occurrence per commitment per due date (no duplicates).
+  @@unique([commitmentId, dueDate])
+  @@index([userId, dueDate])
+  @@index([userId, status])
+  @@map("scheduled_events")
 }
