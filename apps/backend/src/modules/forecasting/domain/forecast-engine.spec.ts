@@ -3,6 +3,7 @@ import {
   forecastDays,
   forecastInputFromSnapshot,
   openingBalance,
+  selectExpenses,
   selectIncome,
 } from './forecast-engine.js';
 import { DEFAULT_ASSUMPTIONS } from './forecast-assumptions.js';
@@ -148,5 +149,37 @@ describe('selectIncome (5.3.3)', () => {
     expect(
       r.excluded.every((x) => x.reason === 'EXPECTED_INCOME_EXCLUDED'),
     ).toBe(true);
+  });
+});
+
+describe('selectExpenses (5.3.4)', () => {
+  const out = (
+    amount: bigint,
+    type: ForecastEvent['type'],
+    date = D('2027-01-03'),
+  ) => ev({ amount, type, direction: 'OUTFLOW', confidence: null, date });
+  const events = [
+    out(1n, 'COMMITMENT'),
+    out(2n, 'EXPECTED_EXPENSE'),
+    out(3n, 'DEBT_REPAYMENT', D('2026-12-20')), // overdue
+    out(4n, 'COMMITMENT', D('2027-02-01')), // beyond
+    ev({ amount: 5n }), // income
+  ];
+
+  it('applies obligations and planned expenses, overdue on the first day', () => {
+    const r = selectExpenses(inputWith(events), DEFAULT_ASSUMPTIONS);
+    expect(amounts(r.included)).toEqual([1n, 2n, 3n]);
+    expect(r.included[2].date).toEqual(D('2027-01-01'));
+  });
+
+  it('leaving out planned expenses never drops obligations', () => {
+    const r = selectExpenses(inputWith(events), {
+      ...DEFAULT_ASSUMPTIONS,
+      includePlannedExpenses: false,
+    });
+    expect(amounts(r.included)).toEqual([1n, 3n]);
+    expect(r.excluded.map((x) => [x.event.amount, x.reason])).toEqual([
+      [2n, 'PLANNED_EXPENSES_EXCLUDED'],
+    ]);
   });
 });

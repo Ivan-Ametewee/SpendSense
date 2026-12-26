@@ -154,3 +154,23 @@ export function selectIncome(
     },
   );
 }
+
+/**
+ * The spending a forecast applies (Task 5.3.4). Obligations (mandatory
+ * bills, debt repayments) always count, since leaving them out would hide
+ * real risk; optional planned expenses count only when included. Overdue
+ * obligations are still owed, so they fall on the first day.
+ */
+export function selectExpenses(
+  input: ForecastInput,
+  assumptions: ForecastAssumptions,
+): EventSelection {
+  return select(
+    input,
+    input.events.filter((e) => e.direction === 'OUTFLOW'),
+    (e) =>
+      e.type === 'EXPECTED_EXPENSE' && !assumptions.includePlannedExpenses
+        ? 'PLANNED_EXPENSES_EXCLUDED'
+        : null,
+  );
+}
