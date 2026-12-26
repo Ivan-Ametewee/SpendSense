@@ -1,8 +1,30 @@
 import { formatDateOnly } from '../../common/validation/date-only.js';
+import type { Period } from './domain/period.js';
 import type {
   CurrencyOverview,
   FinancialOverview,
+  PeriodSummary,
+  PeriodTotals,
 } from './financial-overview.service.js';
+
+const DAY_MS = 86_400_000;
+
+/** A period as inclusive calendar days. */
+export function toPeriodView(p: Period) {
+  return {
+    startDate: formatDateOnly(p.from),
+    endDate: formatDateOnly(new Date(p.to.getTime() - DAY_MS)),
+  };
+}
+
+function totalsView(t: PeriodTotals) {
+  return {
+    currency: t.currency,
+    income: t.income.toString(),
+    expenses: t.expenses.toString(),
+    netCashFlow: t.netCashFlow.toString(),
+  };
+}
 
 export interface CurrencyOverviewView {
   currency: string;
@@ -39,10 +61,33 @@ export function toFinancialOverviewView(o: FinancialOverview) {
   return {
     ...currencyView(o.primary),
     otherCurrencies: o.otherCurrencies.map(currencyView),
+    /** Present when startDate/endDate were given. */
+    range: o.range
+      ? {
+          ...toPeriodView(o.range.period),
+          totals: o.range.totals.map(totalsView),
+        }
+      : null,
     /** Obligations due up to this day (YYYY-MM-DD) count as upcoming. */
     obligationsUntil: formatDateOnly(o.obligationsUntil),
     basis: o.basis,
     asOf: o.asOf,
     dataFreshness: o.dataFreshness,
+  };
+}
+
+/** api-specification.md §15.2. */
+export function toPeriodSummaryView(s: PeriodSummary) {
+  return {
+    period: s.kind,
+    ...toPeriodView(s.period),
+    previous: toPeriodView(s.previousPeriod),
+    totals: s.totals.map((t) => ({
+      ...totalsView(t),
+      previousIncome: t.previousIncome.toString(),
+      previousExpenses: t.previousExpenses.toString(),
+      incomeChangePercent: t.incomeChangePercent,
+      expensesChangePercent: t.expensesChangePercent,
+    })),
   };
 }

@@ -582,6 +582,7 @@ describe('GET /api/v1/financial-overview (Task 4.3.2)', () => {
         incomeThisMonth: '500000',
         expensesThisMonth: '350000',
         otherCurrencies: [],
+        range: null,
         obligationsUntil: day(30),
         basis: expect.objectContaining({
           totalLiquidAssets: 'ACTUAL',
@@ -607,5 +608,106 @@ describe('GET /api/v1/financial-overview (Task 4.3.2)', () => {
 
   it('requires authentication', async () => {
     await http().get('/api/v1/financial-overview').expect(401);
+  });
+});
+
+describe('Financial overview date ranges (Task 4.3.3)', () => {
+  it('adds the range totals, with both end days included', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '900000');
+    await record(me, bank, 'INCOME', '500000', '2026-11-01T00:00:00Z');
+    await record(me, bank, 'EXPENSE', '120000', '2026-11-30T23:59:59.999Z');
+    await record(me, bank, 'EXPENSE', '7000', '2026-12-01T00:00:00Z'); // outside
+    const res = await as(
+      me,
+      http().get(
+        '/api/v1/financial-overview?startDate=2026-11-01&endDate=2026-11-30',
+      ),
+    ).expect(200);
+    expect(res.body.data.range).toEqual({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      totals: [
+        {
+          currency: 'GHS',
+          income: '500000',
+          expenses: '120000',
+          netCashFlow: '380000',
+        },
+      ],
+    });
+  });
+
+  it('has no range without dates', async () => {
+    const me = await userWithProfile();
+    const res = await as(me, http().get('/api/v1/financial-overview')).expect(
+      200,
+    );
+    expect(res.body.data.range).toBeNull();
+  });
+
+  it.each([
+    ['startDate=2026-11-01', 'only one date'],
+    ['startDate=2026-12-01&endDate=2026-11-01', 'start after end'],
+    ['startDate=2026-13-01&endDate=2026-12-01', 'invalid date'],
+    ['startDate=2026-11-01&endDate=2026-11-30&foo=1', 'unknown parameter'],
+  ])('rejects %s (%s)', async (qs) => {
+    const me = await userWithProfile();
+    const res = await as(
+      me,
+      http().get(`/api/v1/financial-overview?${qs}`),
+    ).expect(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('summarises this month against last month by default', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '900000');
+    const now = new Date();
+    const thisMonth = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 9),
+    );
+    const lastMonth = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1, 9),
+    );
+    await record(me, bank, 'EXPENSE', '300000', lastMonth.toISOString());
+    await record(me, bank, 'EXPENSE', '350000', thisMonth.toISOString());
+    await record(me, bank, 'INCOME', '500000', thisMonth.toISOString());
+    const res = await as(
+      me,
+      http().get('/api/v1/financial-overview/summary'),
+    ).expect(200);
+    expect(res.body.data).toMatchObject({
+      period: 'MONTH',
+      startDate: thisMonth.toISOString().slice(0, 10),
+      previous: { startDate: lastMonth.toISOString().slice(0, 10) },
+      totals: [
+        {
+          currency: 'GHS',
+          income: '500000',
+          expenses: '350000',
+          netCashFlow: '150000',
+          previousIncome: '0',
+          previousExpenses: '300000',
+          incomeChangePercent: null,
+          expensesChangePercent: 16.67,
+        },
+      ],
+    });
+  });
+
+  it('accepts WEEK, QUARTER and YEAR and rejects other periods', async () => {
+    const me = await userWithProfile();
+    for (const period of ['WEEK', 'QUARTER', 'YEAR']) {
+      const res = await as(
+        me,
+        http().get(`/api/v1/financial-overview/summary?period=${period}`),
+      ).expect(200);
+      expect(res.body.data).toMatchObject({ period, totals: [] });
+    }
+    await as(
+      me,
+      http().get('/api/v1/financial-overview/summary?period=DECADE'),
+    ).expect(400);
   });
 });

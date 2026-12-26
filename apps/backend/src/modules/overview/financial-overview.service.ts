@@ -7,7 +7,15 @@ import {
   overviewFigures,
   type OverviewFigures,
 } from './domain/overview.js';
-import { monthPeriod, type Period } from './domain/period.js';
+import { compareTotals } from './domain/comparison.js';
+import { subtractByCurrency } from './domain/currency-totals.js';
+import {
+  currentPeriod,
+  monthPeriod,
+  previousPeriod,
+  type Period,
+  type PeriodKind,
+} from './domain/period.js';
 import { FinancialSummaryService } from './financial-summary.service.js';
 
 /** Days ahead that count as "upcoming" for obligations. */
@@ -22,8 +30,10 @@ export interface FinancialOverview {
   primary: CurrencyOverview;
   /** Figures in any other currency, never converted or added in. */
   otherCurrencies: CurrencyOverview[];
-  /** The period income and expenses cover (default: this month). */
-  period: Period;
+  /** The month that incomeThisMonth/expensesThisMonth cover. */
+  month: Period;
+  /** Totals for a requested date range, if one was given. */
+  range: { period: Period; totals: PeriodTotals[] } | null;
   /** Obligations due from today up to this day count as upcoming. */
   obligationsUntil: Date;
   basis: typeof FIGURE_BASIS;
@@ -45,10 +55,10 @@ export class FinancialOverviewService {
 
   async overview(
     userId: string,
-    options: { period?: Period; now?: Date } = {},
+    options: { range?: Period; now?: Date } = {},
   ): Promise<FinancialOverview> {
     const now = options.now ?? new Date();
-    const period = options.period ?? monthPeriod(now);
+    const period = monthPeriod(now);
     const until = new Date(
       today(now).getTime() + OBLIGATION_WINDOW_DAYS * 86_400_000,
     );
@@ -113,11 +123,101 @@ export class FinancialOverviewService {
     return {
       primary: figures(primaryCurrency),
       otherCurrencies: others.map(figures),
-      period,
+      month: period,
+      range: options.range
+        ? {
+            period: options.range,
+            totals: await this.periodTotals(userId, options.range),
+          }
+        : null,
       obligationsUntil: until,
       basis: FIGURE_BASIS,
       asOf: now,
       dataFreshness: 'CURRENT',
     };
   }
+
+  /**
+   * Income, expenses and net cash flow for the current calendar week, month,
+   * quarter or year, with the previous one for comparison (spec §15.2).
+   */
+  async periodSummary(
+    userId: string,
+    kind: PeriodKind,
+    now = new Date(),
+  ): Promise<PeriodSummary> {
+    const period = currentPeriod(kind, now);
+    const before = previousPeriod(period);
+    const [current, previous] = await Promise.all([
+      this.periodTotals(userId, period),
+      this.periodTotals(userId, before),
+    ]);
+    const byCurrency = (
+      list: PeriodTotals[],
+      pick: (t: PeriodTotals) => bigint,
+    ) => new Map(list.map((t) => [t.currency, pick(t)] as const));
+    const income = compareTotals(
+      byCurrency(current, (t) => t.income),
+      byCurrency(previous, (t) => t.income),
+    );
+    const expenses = compareTotals(
+      byCurrency(current, (t) => t.expenses),
+      byCurrency(previous, (t) => t.expenses),
+    );
+    const currencies = [
+      ...new Set([...income.keys(), ...expenses.keys()]),
+    ].sort();
+    return {
+      kind,
+      period,
+      previousPeriod: before,
+      totals: currencies.map((currency) => {
+        const now = current.find((t) => t.currency === currency);
+        return {
+          currency,
+          income: now?.income ?? 0n,
+          expenses: now?.expenses ?? 0n,
+          netCashFlow: now?.netCashFlow ?? 0n,
+          previousIncome: income.get(currency)!.previous,
+          previousExpenses: expenses.get(currency)!.previous,
+          incomeChangePercent: income.get(currency)!.changePercent,
+          expensesChangePercent: expenses.get(currency)!.changePercent,
+        };
+      }),
+    };
+  }
+
+  /** Income, expenses and net cash flow in a period, per currency. */
+  async periodTotals(userId: string, period: Period): Promise<PeriodTotals[]> {
+    const [income, expenses] = await Promise.all([
+      this.summary.income(userId, period),
+      this.summary.expenses(userId, period),
+    ]);
+    const net = subtractByCurrency(income, expenses);
+    return [...net.keys()].map((currency) => ({
+      currency,
+      income: income.get(currency) ?? 0n,
+      expenses: expenses.get(currency) ?? 0n,
+      netCashFlow: net.get(currency) ?? 0n,
+    }));
+  }
+}
+
+export interface PeriodTotals {
+  currency: string;
+  income: bigint;
+  expenses: bigint;
+  netCashFlow: bigint;
+}
+
+export interface PeriodSummary {
+  kind: PeriodKind;
+  period: Period;
+  previousPeriod: Period;
+  totals: (PeriodTotals & {
+    previousIncome: bigint;
+    previousExpenses: bigint;
+    incomeChangePercent: number | null;
+    expensesChangePercent: number | null;
+  })[];
 }

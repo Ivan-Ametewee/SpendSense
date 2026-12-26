@@ -52,3 +52,31 @@ export function previousPeriod(period: Period): Period {
   const length = period.to.getTime() - period.from.getTime();
   return { from: new Date(period.from.getTime() - length), to: period.from };
 }
+
+export type PeriodKind = 'WEEK' | 'MONTH' | 'QUARTER' | 'YEAR';
+
+/**
+ * The calendar week (ISO, Monday start), month, quarter or year containing
+ * `at` (UTC).
+ */
+export function currentPeriod(kind: PeriodKind, at: Date): Period {
+  const y = at.getUTCFullYear();
+  const m = at.getUTCMonth();
+  if (kind === 'WEEK') {
+    const day = Date.UTC(y, m, at.getUTCDate());
+    const from = day - ((at.getUTCDay() + 6) % 7) * DAY_MS;
+    return { from: new Date(from), to: new Date(from + 7 * DAY_MS) };
+  }
+  if (kind === 'MONTH') return monthPeriod(at);
+  if (kind === 'QUARTER') {
+    const q = Math.floor(m / 3) * 3;
+    return {
+      from: new Date(Date.UTC(y, q, 1)),
+      to: new Date(Date.UTC(y, q + 3, 1)),
+    };
+  }
+  return {
+    from: new Date(Date.UTC(y, 0, 1)),
+    to: new Date(Date.UTC(y + 1, 0, 1)),
+  };
+}

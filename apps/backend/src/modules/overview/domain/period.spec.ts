@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { daysPeriod, monthPeriod, previousPeriod } from './period.js';
+import {
+  currentPeriod,
+  daysPeriod,
+  monthPeriod,
+  previousPeriod,
+} from './period.js';
 
 const iso = (p: { from: Date; to: Date }) => [
   p.from.toISOString(),
@@ -61,5 +66,23 @@ describe('previousPeriod', () => {
       '2026-12-14T00:00:00.000Z',
       '2026-12-21T00:00:00.000Z',
     ]);
+  });
+});
+
+describe('currentPeriod', () => {
+  const at = new Date('2026-12-26T15:00:00Z'); // a Saturday
+  it.each([
+    ['WEEK', '2026-12-21T00:00:00.000Z', '2026-12-28T00:00:00.000Z'],
+    ['MONTH', '2026-12-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z'],
+    ['QUARTER', '2026-10-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z'],
+    ['YEAR', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z'],
+  ] as const)('%s', (kind, from, to) => {
+    expect(iso(currentPeriod(kind, at))).toEqual([from, to]);
+  });
+
+  it('a Sunday belongs to the week that started the Monday before', () => {
+    expect(
+      iso(currentPeriod('WEEK', new Date('2026-12-27T23:00:00Z')))[0],
+    ).toBe('2026-12-21T00:00:00.000Z');
   });
 });
