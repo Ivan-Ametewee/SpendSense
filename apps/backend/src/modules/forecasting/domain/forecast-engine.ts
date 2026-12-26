@@ -3,7 +3,15 @@ import type {
   FinancialEventStatus,
   ForecastEventType,
 } from '../../../generated/prisma/enums.js';
-import type { ForecastHorizon, ForecastInput } from './forecast-input.js';
+import {
+  meetsConfidence,
+  type ForecastAssumptions,
+} from './forecast-assumptions.js';
+import type {
+  ForecastEvent,
+  ForecastHorizon,
+  ForecastInput,
+} from './forecast-input.js';
 
 const DAY_MS = 86_400_000;
 
@@ -78,4 +86,71 @@ export function forecastInputFromSnapshot(
       description: e.eventType,
     })),
   };
+}
+
+/** Why an event was left out of a forecast. */
+export type ExclusionReason =
+  'EXPECTED_INCOME_EXCLUDED' | 'BELOW_CONFIDENCE' | 'PLANNED_EXPENSES_EXCLUDED';
+
+export interface EventSelection {
+  /** Events to apply, each dated on a projected day. */
+  included: ForecastEvent[];
+  excluded: { event: ForecastEvent; reason: ExclusionReason }[];
+}
+
+/**
+ * Dates an event on a projected day: anything already due lands on the
+ * first day (it is still to come); anything after the last day is outside
+ * the forecast (null).
+ */
+function onProjectedDay(
+  event: ForecastEvent,
+  input: ForecastInput,
+): ForecastEvent | null {
+  const last = input.startDate.getTime() + (input.horizonDays - 1) * DAY_MS;
+  if (event.date.getTime() > last) return null;
+  return event.date < input.startDate
+    ? { ...event, date: input.startDate }
+    : event;
+}
+
+function select(
+  input: ForecastInput,
+  events: readonly ForecastEvent[],
+  reasonToExclude: (e: ForecastEvent) => ExclusionReason | null,
+): EventSelection {
+  const result: EventSelection = { included: [], excluded: [] };
+  for (const event of events) {
+    const placed = onProjectedDay(event, input);
+    if (!placed) continue;
+    const reason = reasonToExclude(placed);
+    if (reason) result.excluded.push({ event: placed, reason });
+    else result.included.push(placed);
+  }
+  return result;
+}
+
+/**
+ * The income a forecast applies (Task 5.3.3). Confirmed income counts;
+ * expected income counts only when included and at least as certain as
+ * the minimum confidence. Without expected income, no future income counts.
+ */
+export function selectIncome(
+  input: ForecastInput,
+  assumptions: ForecastAssumptions,
+): EventSelection {
+  return select(
+    input,
+    input.events.filter((e) => e.direction === 'INFLOW'),
+    (e) => {
+      if (!assumptions.includeExpectedIncome) return 'EXPECTED_INCOME_EXCLUDED';
+      if (
+        e.type === 'EXPECTED_INCOME' &&
+        !meetsConfidence(e.confidence, assumptions.minimumIncomeConfidence)
+      ) {
+        return 'BELOW_CONFIDENCE';
+      }
+      return null;
+    },
+  );
 }

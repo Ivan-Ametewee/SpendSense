@@ -3,7 +3,10 @@ import {
   forecastDays,
   forecastInputFromSnapshot,
   openingBalance,
+  selectIncome,
 } from './forecast-engine.js';
+import { DEFAULT_ASSUMPTIONS } from './forecast-assumptions.js';
+import type { ForecastEvent, ForecastInput } from './forecast-input.js';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -80,5 +83,70 @@ describe('forecastInputFromSnapshot', () => {
       'OUTFLOW',
       'OUTFLOW',
     ]);
+  });
+});
+
+const D = (d: string) => new Date(`${d}T00:00:00Z`);
+const ev = (over: Partial<ForecastEvent>): ForecastEvent => ({
+  type: 'EXPECTED_INCOME',
+  direction: 'INFLOW',
+  amount: 1000n,
+  currency: 'GHS',
+  date: D('2027-01-05'),
+  status: 'EXPECTED',
+  confidence: 'HIGH',
+  sourceId: null,
+  description: '',
+  ...over,
+});
+const inputWith = (events: ForecastEvent[]): ForecastInput => ({
+  currency: 'GHS',
+  startDate: D('2027-01-01'),
+  horizonDays: 7,
+  openingBalance: 0n,
+  events,
+});
+const amounts = (es: { amount: bigint }[]) => es.map((e) => e.amount);
+
+describe('selectIncome (5.3.3)', () => {
+  const events = [
+    ev({ amount: 1n, confidence: 'HIGH' }),
+    ev({ amount: 2n, confidence: 'MEDIUM' }),
+    ev({ amount: 3n, type: 'CONFIRMED_INCOME', confidence: 'LOW' }),
+    ev({ amount: 4n, date: D('2027-01-08') }), // beyond the 7 days
+    ev({ amount: 5n, date: D('2026-12-28') }), // overdue
+    ev({ amount: 6n, type: 'COMMITMENT', direction: 'OUTFLOW' }),
+  ];
+
+  it('by default counts confirmed and HIGH-confidence income only', () => {
+    const r = selectIncome(inputWith(events), DEFAULT_ASSUMPTIONS);
+    expect(amounts(r.included)).toEqual([1n, 3n, 5n]);
+    expect(r.excluded.map((x) => [x.event.amount, x.reason])).toEqual([
+      [2n, 'BELOW_CONFIDENCE'],
+    ]);
+  });
+
+  it('dates overdue income on the first day', () => {
+    const r = selectIncome(inputWith(events), DEFAULT_ASSUMPTIONS);
+    expect(r.included[2].date).toEqual(D('2027-01-01'));
+  });
+
+  it('a lower minimum confidence admits more expected income', () => {
+    const r = selectIncome(inputWith(events), {
+      ...DEFAULT_ASSUMPTIONS,
+      minimumIncomeConfidence: 'MEDIUM',
+    });
+    expect(amounts(r.included)).toEqual([1n, 2n, 3n, 5n]);
+  });
+
+  it('without expected income, no future income counts', () => {
+    const r = selectIncome(inputWith(events), {
+      ...DEFAULT_ASSUMPTIONS,
+      includeExpectedIncome: false,
+    });
+    expect(r.included).toEqual([]);
+    expect(
+      r.excluded.every((x) => x.reason === 'EXPECTED_INCOME_EXCLUDED'),
+    ).toBe(true);
   });
 });
