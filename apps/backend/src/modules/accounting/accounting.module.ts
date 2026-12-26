@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ChartOfAccountsService } from './application/services/chart-of-accounts.service.js';
+import { LedgerAccountsService } from './application/services/ledger-accounts.service.js';
+import { LedgerAccountsController } from './presentation/controllers/ledger-accounts.controller.js';
 
 /**
  * Double-entry accounting engine (architecture.md §8). Other modules use
@@ -7,7 +9,8 @@ import { ChartOfAccountsService } from './application/services/chart-of-accounts
  * directly.
  */
 @Module({
-  providers: [ChartOfAccountsService],
+  controllers: [LedgerAccountsController],
+  providers: [ChartOfAccountsService, LedgerAccountsService],
   exports: [ChartOfAccountsService],
 })
 export class AccountingModule {}
