@@ -5,7 +5,9 @@ import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { IdempotencyService } from '../../infrastructure/idempotency/idempotency.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
-import { closed, OPEN_STATUSES } from './debts.service.js';
+import { debtBalances, OPEN_STATUSES } from './debt-balances.js';
+import { closed } from './debts.service.js';
+import { debtStatus } from './domain/debt-outstanding.js';
 import { paymentPostings } from './domain/debt-postings.js';
 import type { RecordDebtPaymentDto } from './dto/record-debt-payment.dto.js';
 
@@ -77,9 +79,8 @@ export class DebtPaymentsService {
       );
     }
     const debt = await tx.debt.findUniqueOrThrow({ where: { id: debtId } });
-    if (!(OPEN_STATUSES as readonly string[]).includes(debt.status)) {
-      throw closed();
-    }
+    const current = (await debtBalances(tx, [debt])).get(debt.id)!;
+    if (!OPEN_STATUSES.includes(current.status)) throw closed();
     if (input.currency !== debt.currency) {
       throw new AppException(
         ErrorCode.ACCOUNT_CURRENCY_MISMATCH,
@@ -98,10 +99,10 @@ export class DebtPaymentsService {
         'Interest and fees cannot be more than the payment.',
       );
     }
-    if (principal > debt.outstandingAmount) {
+    if (principal > current.outstanding) {
       throw new AppException(
         ErrorCode.VALIDATION_ERROR,
-        `Only ${debt.outstandingAmount} is outstanding; the principal part of this payment is ${principal}.`,
+        `Only ${current.outstanding} is outstanding; the principal part of this payment is ${principal}.`,
         HttpStatus.UNPROCESSABLE_ENTITY,
         [
           {
@@ -144,18 +145,12 @@ export class DebtPaymentsService {
         paymentDate,
       },
     });
-    const outstanding = debt.outstandingAmount - principal;
-    const updated = await tx.debt.update({
+    // Refresh the cached columns to match the derived values.
+    const outstanding = current.outstanding - principal;
+    const status = debtStatus(debt.status, debt.principalAmount, outstanding);
+    await tx.debt.update({
       where: { id: debt.id },
-      data: {
-        outstandingAmount: outstanding,
-        status:
-          outstanding === 0n
-            ? 'SETTLED'
-            : outstanding < debt.principalAmount
-              ? 'PARTIALLY_PAID'
-              : debt.status,
-      },
+      data: { outstandingAmount: outstanding, status },
     });
     return {
       paymentId: payment.id,
@@ -167,8 +162,8 @@ export class DebtPaymentsService {
       feeAmount: fees.toString(),
       currency: debt.currency,
       paymentDate,
-      outstandingAmount: updated.outstandingAmount.toString(),
-      status: updated.status,
+      outstandingAmount: outstanding.toString(),
+      status,
     };
   }
 }

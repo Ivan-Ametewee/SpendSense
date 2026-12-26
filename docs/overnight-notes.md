@@ -8,7 +8,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments) and 3.4 (savings), plus the 1.2.24 reset check.** Every task is committed on `main` and pushed, with all checks green at the last full run: 249 unit, 18 e2e and 461 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check.** Every task is committed on `main` and pushed, with all checks green at the last full run: 265 unit, 18 e2e and 503 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -24,9 +24,9 @@ What exists now (all behind Supabase auth, scoped to the caller):
 Nothing is left on a branch.
 
 **☕ Where to start (10 minutes):**
-1. Skim the Decisions below (CUSTOM frequency and the commitment anchor are the ones most worth a look).
+1. Skim the Decisions below. Most worth a look: debt accounting (debts that predate the books), CUSTOM frequency, the commitment anchor, and goals not linked to accounts.
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Next up: 3.5 debts.
+3. Next up: Phase 4, the financial overview. Read the debt accounting decision first: it affects how income and expense totals are computed.
 
 **Phase 2 test coverage map (2.6.x):**
 
@@ -71,6 +71,11 @@ Nothing is left on a branch.
 | 3.4.4 Savings goal archival | ✅ | d782014 | + status CHECK migration |
 | 3.4.5 Goal progress | ✅ | e89c848 | derived, not editable |
 | 3.4.6 Contributions | ✅ | (this commit) | recorded as transfers |
+| 3.5.1 Debt creation | ✅ | 4c67eb9 | + 2 migrations (one is CHECK-only, misnamed) |
+| 3.5.2 Debt listing | ✅ | 343be01 | + GET by id |
+| 3.5.3 Debt updates | ✅ | 7d69d32 | |
+| 3.5.4 Debt repayments | ✅ | d495840 | + migration (interest/fee split) |
+| 3.5.5 Outstanding calculation | ✅ | (this commit) | derived; reversal reopens |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -144,6 +149,12 @@ Nothing is left on a branch.
 - **Goal progress** (saved, remaining, whole percent rounded down and capped at 100, achieved) is computed on every read from contributions whose transfer is still POSTED. Reversing the transfer removes it from progress. It's never stored or editable. **Gap:** the plan also mentions "explicitly designated savings balances", but the schema has no goal-to-account link, so only contributions count. Linking a goal to a savings account would need a schema change. Your call.
 - **A contribution is always a transfer** between two of the user's accounts (never income or expense), recorded atomically with the contribution. Without an Idempotency-Key, each call is a new contribution (saving twice is legitimate); with one, retries are recorded once.
 - **The integration suite now takes about 25 minutes** against cloud Supabase (461 tests, mostly network round-trips from here to eu-west-1). I run it every few tasks and before schema changes; per task I run only the affected specs. Worth considering later: a local Postgres for CI, or running spec files in parallel against separate users (they are already isolated per user).
+- **Debts (3.5):** `POST/GET/PATCH /debts`, `GET /debts/:id`, `POST /debts/:id/payments`. Accounting depends on the type (spec §14.5): **borrowed money is a liability and lent money an asset, never income or expense.**
+  - **Creating a debt with `accountId`** (the money moves now): it's posted. A loan is Dr account / Cr 2000 payables; money lent is Dr 1100 receivables / Cr account.
+  - **Creating a debt without an account** (it predates the books): nothing is posted. Every transaction needs an account (`transactions.account_id` is NOT NULL), and I didn't want to change that core table. Its repayments settle the principal against 3000 opening balance equity instead of 2000/1100, the standard treatment for a balance that predates the books.
+  - **A payment** is split into principal (settles the debt) and optional `interestAmount` / `feeAmount`, which are expense (owed, 5000) or income (lent, 4000). Debt postings are ADJUSTMENT transactions. **Phase 4's income/expense totals should therefore come from the 4000/5000 ledger lines, not from transaction types**, or loan interest will be missed.
+  - **Outstanding and status are derived** from payments whose transaction is still POSTED. Reversing a payment reopens a settled debt. Principal above the outstanding amount is refused (422); there's no over-payment correction workflow yet. The debt row is locked, so concurrent payments can't over-pay. The stored columns are only a cache.
+  - **Not built:** cancelling a debt (status CANCELLED exists, but no task asks for it).
 
 ## Task log
 

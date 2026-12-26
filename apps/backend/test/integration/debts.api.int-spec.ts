@@ -55,6 +55,14 @@ const createDebt = (u: User, body: object) =>
     ...body,
   });
 
+/** Pays off a 200000 debt through the real payment endpoint. */
+async function settle(u: User, debtId: string) {
+  const bank = await newAccount(u, '200000');
+  await as(u, http().post(`/api/v1/debts/${debtId}/payments`))
+    .send({ accountId: bank, amount: '200000', currency: 'GHS' })
+    .expect(201);
+}
+
 describe('POST /api/v1/debts (Task 3.5.1)', () => {
   it('records a debt that predates the books without posting anything', async () => {
     const me = await userWithProfile();
@@ -182,10 +190,7 @@ describe('GET /api/v1/debts (Task 3.5.2)', () => {
       family: await add('Family'),
       phone: await add('Phone', { dueDate: '2027-01-15' }),
     };
-    await ctx.prisma.debt.update({
-      where: { id: ids.phone },
-      data: { status: 'SETTLED', outstandingAmount: 0n },
-    });
+    await settle(me, ids.phone);
     return { me, ids };
   }
 
@@ -279,10 +284,7 @@ describe('PATCH /api/v1/debts/:id (Task 3.5.3)', () => {
   it('refuses to edit a settled debt (409)', async () => {
     const me = await userWithProfile();
     const d = (await createDebt(me, {}).expect(201)).body.data;
-    await ctx.prisma.debt.update({
-      where: { id: d.id },
-      data: { status: 'SETTLED', outstandingAmount: 0n },
-    });
+    await settle(me, d.id);
     const res = await patch(me, d.id, { name: 'X' }).expect(409);
     expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
   });
@@ -479,5 +481,91 @@ describe('POST /api/v1/debts/:id/payments (Task 3.5.4)', () => {
       amount: '100',
     }).expect(404);
     expect(await balance(theirs.me, theirs.bank)).toBe('700000');
+  });
+});
+
+describe('Outstanding debt calculation (Task 3.5.5)', () => {
+  const pay = (u: User, id: string, body: object) =>
+    as(u, http().post(`/api/v1/debts/${id}/payments`)).send({
+      currency: 'GHS',
+      ...body,
+    });
+  const show = async (u: User, id: string) =>
+    (await as(u, http().get(`/api/v1/debts/${id}`)).expect(200)).body.data;
+
+  async function loan() {
+    const me = await userWithProfile();
+    const bank = await newAccount(me, '500000');
+    const debt = (await createDebt(me, { accountId: bank }).expect(201)).body
+      .data;
+    return { me, bank, debt };
+  }
+
+  it('is derived from recorded payments, counting principal only', async () => {
+    const { me, bank, debt } = await loan();
+    await pay(me, debt.id, {
+      accountId: bank,
+      amount: '60000',
+      interestAmount: '10000',
+    }).expect(201);
+    await pay(me, debt.id, {
+      accountId: bank,
+      amount: '2000',
+      feeAmount: '2000',
+    }).expect(201);
+    expect(await show(me, debt.id)).toMatchObject({
+      principalAmount: '200000',
+      outstandingAmount: '150000',
+      status: 'PARTIALLY_PAID',
+    });
+  });
+
+  it('a reversed payment no longer counts, and reopens a settled debt', async () => {
+    const { me, bank, debt } = await loan();
+    await pay(me, debt.id, { accountId: bank, amount: '150000' }).expect(201);
+    const last = (
+      await pay(me, debt.id, { accountId: bank, amount: '50000' }).expect(201)
+    ).body.data;
+    expect(await show(me, debt.id)).toMatchObject({
+      outstandingAmount: '0',
+      status: 'SETTLED',
+    });
+
+    await as(
+      me,
+      http().post(`/api/v1/transactions/${last.transactionId}/reverse`),
+    )
+      .send({ reason: 'Bank bounced it' })
+      .expect(201);
+    expect(await show(me, debt.id)).toMatchObject({
+      outstandingAmount: '50000',
+      status: 'PARTIALLY_PAID',
+    });
+    expect(await ledgerNet(me, '2000')).toBe(-50000n);
+    const listed = await as(
+      me,
+      http().get('/api/v1/debts?status=PARTIALLY_PAID'),
+    ).expect(200);
+    expect(listed.body.data.map((d: { id: string }) => d.id)).toEqual([
+      debt.id,
+    ]);
+
+    // It can be paid again, but still not beyond what is outstanding.
+    await pay(me, debt.id, { accountId: bank, amount: '50001' }).expect(422);
+    await pay(me, debt.id, { accountId: bank, amount: '50000' }).expect(201);
+    expect(await show(me, debt.id)).toMatchObject({
+      outstandingAmount: '0',
+      status: 'SETTLED',
+    });
+  });
+
+  it('the database never allows outstanding above the principal', async () => {
+    const { debt } = await loan();
+    await expect(
+      ctx.prisma.debt.update({
+        where: { id: debt.id },
+        data: { outstandingAmount: 200001n },
+      }),
+    ).rejects.toThrow(/debts_outstanding_within_principal/);
   });
 });

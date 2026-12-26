@@ -353,4 +353,52 @@ describe('Cross-user access', () => {
       }),
     ).toBe(0);
   });
+
+  it("cannot read or act on another user's debts", async () => {
+    const asBob = (r: request.Test) =>
+      r.set('Authorization', `Bearer ${bob.token}`);
+    const debt = (
+      await asBob(request(server()).post('/api/v1/debts'))
+        .send({
+          name: 'Loan',
+          type: 'MONEY_OWED',
+          principalAmount: '1000',
+          currency: 'GHS',
+        })
+        .expect(201)
+    ).body.data;
+    const aliceAccount = (
+      await asAlice(request(server()).post('/api/v1/accounts'))
+        .send({
+          name: 'Mine',
+          accountType: 'CASH',
+          currency: 'GHS',
+          openingBalance: '5000',
+        })
+        .expect(201)
+    ).body.data;
+
+    await asAlice(request(server()).get(`/api/v1/debts/${debt.id}`)).expect(
+      404,
+    );
+    const listed = await asAlice(request(server()).get('/api/v1/debts')).expect(
+      200,
+    );
+    expect(listed.body.data.map((x: { id: string }) => x.id)).not.toContain(
+      debt.id,
+    );
+    await asAlice(request(server()).patch(`/api/v1/debts/${debt.id}`))
+      .send({ name: 'Mine' })
+      .expect(404);
+    await asAlice(request(server()).post(`/api/v1/debts/${debt.id}/payments`))
+      .send({ amount: '100', currency: 'GHS', accountId: aliceAccount.id })
+      .expect(404);
+    const now = await ctx.prisma.debt.findUniqueOrThrow({
+      where: { id: debt.id },
+    });
+    expect([now.name, now.outstandingAmount]).toEqual(['Loan', 1000n]);
+    expect(
+      await ctx.prisma.debtPayment.count({ where: { debtId: debt.id } }),
+    ).toBe(0);
+  });
 });

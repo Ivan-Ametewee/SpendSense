@@ -4,9 +4,9 @@ import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import type { DebtStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
+import { debtBalances, OPEN_STATUSES } from './debt-balances.js';
 import { openingPostings } from './domain/debt-postings.js';
 import { toDebtView, type DebtView } from './debt.view.js';
 import type { CreateDebtDto } from './dto/create-debt.dto.js';
@@ -52,21 +52,20 @@ export class DebtsService {
               openingPostings(input.type, principal),
             )
           : null;
-        return toDebtView(
-          await tx.debt.create({
-            data: {
-              userId,
-              name: input.name,
-              type: input.type,
-              principalAmount: principal,
-              outstandingAmount: principal,
-              currency: input.currency,
-              dueDate: input.dueDate ? parseDateOnly(input.dueDate) : null,
-              interestRate: input.interestRate ?? null,
-              openingTransactionId: opening?.id ?? null,
-            },
-          }),
-        );
+        const debt = await tx.debt.create({
+          data: {
+            userId,
+            name: input.name,
+            type: input.type,
+            principalAmount: principal,
+            outstandingAmount: principal,
+            currency: input.currency,
+            dueDate: input.dueDate ? parseDateOnly(input.dueDate) : null,
+            interestRate: input.interestRate ?? null,
+            openingTransactionId: opening?.id ?? null,
+          },
+        });
+        return toDebtView(debt, { outstanding: principal, status: 'ACTIVE' });
       });
     } catch (error) {
       if (
@@ -86,18 +85,23 @@ export class DebtsService {
   /** The user's debts: nearest due date first (none last), then name. */
   async list(userId: string, query: ListDebtsQuery): Promise<DebtView[]> {
     const debts = await this.prisma.debt.findMany({
-      where: { userId, type: query.type, status: query.status },
+      where: { userId, type: query.type },
       orderBy: [
         { dueDate: { sort: 'asc', nulls: 'last' } },
         { name: 'asc' },
         { id: 'asc' },
       ],
     });
-    return debts.map(toDebtView);
+    const balances = await debtBalances(this.prisma, debts);
+    return debts
+      .map((d) => toDebtView(d, balances.get(d.id)!))
+      .filter((d) => !query.status || d.status === query.status);
   }
 
   async get(userId: string, debtId: string): Promise<DebtView> {
-    return toDebtView(await this.owned(userId, debtId));
+    const debt = await this.owned(userId, debtId);
+    const balances = await debtBalances(this.prisma, [debt]);
+    return toDebtView(debt, balances.get(debt.id)!);
   }
 
   /** Edits an open debt's details; settled or cancelled debts are closed. */
@@ -106,9 +110,10 @@ export class DebtsService {
     debtId: string,
     input: UpdateDebtDto,
   ): Promise<DebtView> {
-    const current = await this.owned(userId, debtId);
-    const { count } = await this.prisma.debt.updateMany({
-      where: { id: current.id, userId, status: { in: OPEN_STATUSES } },
+    const current = await this.get(userId, debtId);
+    if (!OPEN_STATUSES.includes(current.status)) throw closed();
+    await this.prisma.debt.updateMany({
+      where: { id: current.id, userId },
       data: {
         name: input.name,
         dueDate:
@@ -120,7 +125,6 @@ export class DebtsService {
         interestRate: input.interestRate,
       },
     });
-    if (count !== 1) throw closed();
     return this.get(userId, current.id);
   }
 
@@ -138,12 +142,6 @@ export class DebtsService {
     return debt;
   }
 }
-
-/** Debts with money still to settle. */
-export const OPEN_STATUSES = [
-  'ACTIVE',
-  'PARTIALLY_PAID',
-] as const satisfies DebtStatus[];
 
 export function closed() {
   return new AppException(
