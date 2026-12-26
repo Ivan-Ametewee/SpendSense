@@ -107,4 +107,19 @@ describe('Cross-user access', () => {
     );
     expect(res.body.data.map((a: { id: string }) => a.id)).not.toContain(id);
   });
+
+  it("cannot update another user's account", async () => {
+    const id = await bobAccountId();
+    await asAlice(request(server()).patch(`/api/v1/accounts/${id}`))
+      .send({ name: 'Hacked', isActive: false })
+      .expect(404);
+    const [account, ledger] = await Promise.all([
+      ctx.prisma.account.findUniqueOrThrow({ where: { id } }),
+      ctx.prisma.ledgerAccount.findUniqueOrThrow({
+        where: { financialAccountId: id },
+      }),
+    ]);
+    expect([account.name, account.isActive]).toEqual(["Bob's wallet", true]);
+    expect([ledger.name, ledger.isActive]).toEqual(["Bob's wallet", true]);
+  });
 });

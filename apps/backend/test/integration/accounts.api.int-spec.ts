@@ -220,3 +220,73 @@ describe('GET /api/v1/accounts/:accountId', () => {
     },
   );
 });
+
+describe('PATCH /api/v1/accounts/:accountId', () => {
+  async function account() {
+    const me = await userWithProfile();
+    const created = (
+      await createAccount(me.token, {
+        name: 'Wallet',
+        accountType: 'CASH',
+        currency: 'GHS',
+      }).expect(201)
+    ).body.data;
+    return { me, created };
+  }
+  const patch = (token: string, id: string, body: object) =>
+    http()
+      .patch(`/api/v1/accounts/${id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send(body);
+
+  it('renames and deactivates an account, keeping its ledger account in step', async () => {
+    const { me, created } = await account();
+    const res = await patch(me.token, created.id, {
+      name: ' Main wallet ',
+      isActive: false,
+    }).expect(200);
+    expect(res.body.data).toEqual({
+      ...created,
+      name: 'Main wallet',
+      isActive: false,
+    });
+    const ledger = await ctx.prisma.ledgerAccount.findUniqueOrThrow({
+      where: { financialAccountId: created.id },
+    });
+    expect([ledger.name, ledger.isActive]).toEqual(['Main wallet', false]);
+  });
+
+  it('changes only the fields sent', async () => {
+    const { me, created } = await account();
+    const res = await patch(me.token, created.id, { isActive: false }).expect(
+      200,
+    );
+    expect(res.body.data.name).toBe('Wallet');
+  });
+
+  it.each([
+    ['the currency', { currency: 'USD' }],
+    ['the account type', { accountType: 'BANK' }],
+    ['the opening balance', { openingBalance: '100' }],
+    ['the owner', { userId: crypto.randomUUID() }],
+    ['a blank name', { name: '  ' }],
+    ['a non-boolean active flag', { isActive: 'no' }],
+  ])('refuses to change %s (400)', async (_label, body) => {
+    const { me, created } = await account();
+    await patch(me.token, created.id, body).expect(400);
+    const now = await ctx.prisma.account.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    expect([now.name, now.currency, now.accountType, now.userId]).toEqual([
+      'Wallet',
+      'GHS',
+      'CASH',
+      me.id,
+    ]);
+  });
+
+  it('answers 404 for an unknown account', async () => {
+    const { me } = await account();
+    await patch(me.token, crypto.randomUUID(), { name: 'X' }).expect(404);
+  });
+});

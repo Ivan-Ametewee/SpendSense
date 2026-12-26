@@ -1,10 +1,19 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { AccountsService } from './accounts.service.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { ListAccountsQuery } from './dto/list-accounts.query.js';
+import { UpdateAccountDto } from './dto/update-account.dto.js';
 
 @Controller('accounts')
 export class AccountsController {
@@ -32,5 +41,14 @@ export class AccountsController {
     @Param('accountId', ParseIdPipe) accountId: string,
   ) {
     return ok(await this.accounts.get(userId, accountId));
+  }
+
+  @Patch(':accountId')
+  async update(
+    @CurrentUserId() userId: string,
+    @Param('accountId', ParseIdPipe) accountId: string,
+    @Body() body: UpdateAccountDto,
+  ) {
+    return ok(await this.accounts.update(userId, accountId, body));
   }
 }

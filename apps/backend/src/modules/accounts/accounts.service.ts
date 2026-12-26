@@ -7,6 +7,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ChartOfAccountsService } from '../accounting/application/services/chart-of-accounts.service.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import type { ListAccountsQuery } from './dto/list-accounts.query.js';
+import type { UpdateAccountDto } from './dto/update-account.dto.js';
 
 export interface AccountView {
   id: string;
@@ -80,6 +81,32 @@ export class AccountsService {
     });
     if (!account) throw notFound();
     return toView(account);
+  }
+
+  /**
+   * Updates permitted metadata. The account's ledger account follows its
+   * name and active flag, so an inactive account cannot receive postings.
+   */
+  async update(
+    userId: string,
+    accountId: string,
+    input: UpdateAccountDto,
+  ): Promise<AccountView> {
+    const data = { name: input.name, isActive: input.isActive };
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.account.updateMany({
+        where: { id: accountId, userId },
+        data,
+      });
+      if (count !== 1) throw notFound();
+      await tx.ledgerAccount.updateMany({
+        where: { financialAccountId: accountId, userId },
+        data,
+      });
+      return toView(
+        await tx.account.findUniqueOrThrow({ where: { id: accountId } }),
+      );
+    });
   }
 }
 
