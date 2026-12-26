@@ -219,3 +219,45 @@ describe('PATCH /api/v1/savings-goals/:id (Task 3.4.3)', () => {
     expect(now.name).toBe('Emergency Fund');
   });
 });
+
+describe('POST /api/v1/savings-goals/:id/archive (Task 3.4.4)', () => {
+  const archive = (u: User, id: string) =>
+    as(u, http().post(`/api/v1/savings-goals/${id}/archive`)).send({});
+
+  it('archives a goal, keeping it on record and out of the default list', async () => {
+    const me = await userWithProfile();
+    const g = (await createGoal(me, {}).expect(201)).body.data;
+    const res = await archive(me, g.id).expect(200);
+    expect(res.body.data).toMatchObject({ id: g.id, status: 'ARCHIVED' });
+    expect((await archive(me, g.id).expect(200)).body.data.status).toBe(
+      'ARCHIVED',
+    );
+    const listed = await as(me, http().get('/api/v1/savings-goals')).expect(
+      200,
+    );
+    expect(listed.body.data).toEqual([]);
+    await as(me, http().get(`/api/v1/savings-goals/${g.id}`)).expect(200);
+  });
+
+  it("cannot archive another user's goal (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = (await createGoal(other, {}).expect(201)).body.data;
+    await archive(me, theirs.id).expect(404);
+    const now = await ctx.prisma.savingsGoal.findUniqueOrThrow({
+      where: { id: theirs.id },
+    });
+    expect(now.status).toBe('ACTIVE');
+  });
+
+  it('the database only allows ACTIVE or ARCHIVED', async () => {
+    const me = await userWithProfile();
+    const g = (await createGoal(me, {}).expect(201)).body.data;
+    await expect(
+      ctx.prisma.savingsGoal.update({
+        where: { id: g.id },
+        data: { status: 'ACHIEVED' },
+      }),
+    ).rejects.toThrow(/savings_goals_status_check/);
+  });
+});

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -50,5 +51,15 @@ export class SavingsGoalsController {
     @Body() body: UpdateSavingsGoalDto,
   ) {
     return ok(await this.goals.update(userId, goalId, body));
+  }
+
+  /** Keeps the goal and its history (no deletion). */
+  @Post(':goalId/archive')
+  @HttpCode(200)
+  async archive(
+    @CurrentUserId() userId: string,
+    @Param('goalId', ParseIdPipe) goalId: string,
+  ) {
+    return ok(await this.goals.archive(userId, goalId));
   }
 }

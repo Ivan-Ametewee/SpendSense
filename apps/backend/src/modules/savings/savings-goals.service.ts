@@ -108,6 +108,21 @@ export class SavingsGoalsService {
     return this.get(userId, current.id);
   }
 
+  /**
+   * Archives a goal: hidden from the default list and no longer editable.
+   * The goal and its contribution history are kept; repeating is harmless.
+   */
+  async archive(userId: string, goalId: string): Promise<SavingsGoalView> {
+    const current = await this.owned(userId, goalId);
+    if (current.status !== 'ARCHIVED') {
+      await this.prisma.savingsGoal.updateMany({
+        where: { id: current.id, userId },
+        data: { status: 'ARCHIVED' },
+      });
+    }
+    return this.get(userId, current.id);
+  }
+
   protected async owned(userId: string, goalId: string) {
     const goal = await this.prisma.savingsGoal.findFirst({
       where: { id: goalId, userId },
