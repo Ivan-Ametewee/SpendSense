@@ -39,6 +39,7 @@ export class SavingsGoalsService {
               : null,
           },
         }),
+        0n,
       );
     } catch (error) {
       if (
@@ -74,11 +75,14 @@ export class SavingsGoalsService {
         { id: 'asc' },
       ],
     });
-    return goals.map(toSavingsGoalView);
+    const saved = await this.savedByGoal(goals.map((g) => g.id));
+    return goals.map((g) => toSavingsGoalView(g, saved.get(g.id) ?? 0n));
   }
 
   async get(userId: string, goalId: string): Promise<SavingsGoalView> {
-    return toSavingsGoalView(await this.owned(userId, goalId));
+    const goal = await this.owned(userId, goalId);
+    const saved = await this.savedByGoal([goal.id]);
+    return toSavingsGoalView(goal, saved.get(goal.id) ?? 0n);
   }
 
   /** Edits an active goal; archived goals are closed (409). */
@@ -121,6 +125,26 @@ export class SavingsGoalsService {
       });
     }
     return this.get(userId, current.id);
+  }
+
+  /**
+   * Amount saved per goal: contributions whose transfer is still posted. A
+   * reversed transfer no longer counts, so progress always matches the
+   * money actually moved.
+   */
+  async savedByGoal(goalIds: string[]): Promise<Map<string, bigint>> {
+    if (goalIds.length === 0) return new Map();
+    const sums = await this.prisma.savingsContribution.groupBy({
+      by: ['savingsGoalId'],
+      where: {
+        savingsGoalId: { in: goalIds },
+        transaction: { status: 'POSTED' },
+      },
+      _sum: { amount: true },
+    });
+    return new Map(
+      sums.map((s) => [s.savingsGoalId, s._sum.amount ?? 0n] as const),
+    );
   }
 
   protected async owned(userId: string, goalId: string) {

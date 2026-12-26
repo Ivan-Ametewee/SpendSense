@@ -40,6 +40,12 @@ describe('POST /api/v1/savings-goals (Task 3.4.1)', () => {
       currency: 'GHS',
       targetDate: '2027-12-31',
       status: 'ACTIVE',
+      progress: {
+        savedAmount: '0',
+        remainingAmount: '2000000',
+        percentComplete: 0,
+        achieved: false,
+      },
       createdAt: expect.any(String),
     });
     expect(
@@ -259,5 +265,125 @@ describe('POST /api/v1/savings-goals/:id/archive (Task 3.4.4)', () => {
         data: { status: 'ACHIEVED' },
       }),
     ).rejects.toThrow(/savings_goals_status_check/);
+  });
+});
+
+describe('Savings goal progress (Task 3.4.5)', () => {
+  const account = async (u: User, name: string, openingBalance = '0') =>
+    (
+      await as(u, http().post('/api/v1/accounts'))
+        .send({
+          name,
+          accountType: name === 'Savings' ? 'SAVINGS' : 'BANK',
+          currency: 'GHS',
+          openingBalance,
+        })
+        .expect(201)
+    ).body.data.id as string;
+  const transfer = async (u: User, from: string, to: string, amount: string) =>
+    (
+      await as(u, http().post('/api/v1/transactions/transfers'))
+        .send({
+          sourceAccountId: from,
+          destinationAccountId: to,
+          amount,
+          currency: 'GHS',
+          transactionDate: new Date().toISOString(),
+        })
+        .expect(201)
+    ).body.data.transactionId as string;
+  const contribute = (
+    goalId: string,
+    amount: bigint,
+    transactionId: string | null,
+  ) =>
+    ctx.prisma.savingsContribution.create({
+      data: {
+        savingsGoalId: goalId,
+        amount,
+        currency: 'GHS',
+        transactionId,
+        contributedAt: new Date(),
+      },
+    });
+  const progressOf = async (u: User, goalId: string) =>
+    (await as(u, http().get(`/api/v1/savings-goals/${goalId}`)).expect(200))
+      .body.data.progress;
+
+  it('is calculated from recorded contributions', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'Bank', '5000000');
+    const savings = await account(me, 'Savings');
+    const g = (await createGoal(me, { targetAmount: '1000000' }).expect(201))
+      .body.data;
+    await contribute(
+      g.id,
+      250000n,
+      await transfer(me, bank, savings, '250000'),
+    );
+    await contribute(
+      g.id,
+      150000n,
+      await transfer(me, bank, savings, '150000'),
+    );
+    expect(await progressOf(me, g.id)).toEqual({
+      savedAmount: '400000',
+      remainingAmount: '600000',
+      percentComplete: 40,
+      achieved: false,
+    });
+    const listed = await as(me, http().get('/api/v1/savings-goals')).expect(
+      200,
+    );
+    expect(listed.body.data[0].progress.savedAmount).toBe('400000');
+  });
+
+  it('is achieved once contributions reach the target', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'Bank', '5000000');
+    const savings = await account(me, 'Savings');
+    const g = (await createGoal(me, { targetAmount: '100000' }).expect(201))
+      .body.data;
+    await contribute(
+      g.id,
+      120000n,
+      await transfer(me, bank, savings, '120000'),
+    );
+    expect(await progressOf(me, g.id)).toEqual({
+      savedAmount: '120000',
+      remainingAmount: '0',
+      percentComplete: 100,
+      achieved: true,
+    });
+  });
+
+  it('ignores contributions whose transfer was reversed or never recorded', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'Bank', '5000000');
+    const savings = await account(me, 'Savings');
+    const g = (await createGoal(me, { targetAmount: '1000000' }).expect(201))
+      .body.data;
+    await contribute(
+      g.id,
+      100000n,
+      await transfer(me, bank, savings, '100000'),
+    );
+    const mistaken = await transfer(me, bank, savings, '300000');
+    await contribute(g.id, 300000n, mistaken);
+    await contribute(g.id, 50000n, null);
+    expect((await progressOf(me, g.id)).savedAmount).toBe('400000');
+    await as(me, http().post(`/api/v1/transactions/${mistaken}/reverse`))
+      .send({})
+      .expect(201);
+    expect((await progressOf(me, g.id)).savedAmount).toBe('100000');
+  });
+
+  it('cannot be edited directly', async () => {
+    const me = await userWithProfile();
+    const g = (await createGoal(me, {}).expect(201)).body.data;
+    await as(me, http().patch(`/api/v1/savings-goals/${g.id}`))
+      .send({ progress: { savedAmount: '2000000' } })
+      .expect(400);
+    expect((await progressOf(me, g.id)).savedAmount).toBe('0');
   });
 });
