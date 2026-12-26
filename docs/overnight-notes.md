@@ -12,7 +12,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories) and 3.2 (income).** Every task is committed on `main` and pushed, with all checks green at the last full run: 201 unit, 18 e2e and 278 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories) and 3.2 (income).** Every task is committed on `main` and pushed, with all checks green at the last full run: 228 unit, 18 e2e and 364 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
