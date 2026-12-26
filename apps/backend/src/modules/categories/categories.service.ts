@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { DEFAULT_INCOME_CATEGORIES } from './domain/default-categories.js';
+import { DEFAULT_CATEGORIES } from './domain/default-categories.js';
 
 @Injectable()
 export class CategoriesService {
@@ -16,7 +16,7 @@ export class CategoriesService {
     db: DbClient = this.prisma,
   ): Promise<void> {
     await db.transactionCategory.createMany({
-      data: DEFAULT_INCOME_CATEGORIES.map((c) => ({
+      data: DEFAULT_CATEGORIES.map((c) => ({
         userId,
         name: c.name,
         type: c.type,
