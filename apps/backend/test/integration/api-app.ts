@@ -58,6 +58,7 @@ export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
     await tx.journalEntry.deleteMany({ where: { userId } });
     await tx.transaction.deleteMany({ where: { userId } });
     await tx.transactionCategory.deleteMany({ where: { userId } });
+    await tx.idempotencyRecord.deleteMany({ where: { userId } });
     await tx.ledgerAccount.deleteMany({ where: { userId } });
     await tx.account.deleteMany({ where: { userId } });
     await tx.user.deleteMany({ where: { id: userId } });

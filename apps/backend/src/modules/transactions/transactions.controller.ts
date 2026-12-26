@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Headers, Post } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
 import {
@@ -11,19 +11,24 @@ import { TransactionsService } from './transactions.service.js';
 export class TransactionsController {
   constructor(private readonly transactions: TransactionsService) {}
 
+  /** Send `Idempotency-Key` so a retried request is never recorded twice. */
   @Post()
   async create(
     @CurrentUserId() userId: string,
     @Body() body: CreateTransactionDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return ok(await this.transactions.create(userId, body));
+    return ok(await this.transactions.create(userId, body, idempotencyKey));
   }
 
   @Post('transfers')
   async transfer(
     @CurrentUserId() userId: string,
     @Body() body: CreateTransferDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return ok(await this.transactions.createTransfer(userId, body));
+    return ok(
+      await this.transactions.createTransfer(userId, body, idempotencyKey),
+    );
   }
 }

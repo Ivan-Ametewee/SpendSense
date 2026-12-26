@@ -3,6 +3,7 @@ import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { IdempotencyService } from '../../infrastructure/idempotency/idempotency.service.js';
 import {
   JournalService,
   toAppException,
@@ -41,15 +42,30 @@ export class TransactionsService {
   constructor(
     private readonly prisma: PrismaService,
     readonly journal: JournalService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
+  /** Runs a write once per Idempotency-Key (if given), atomically. */
+  private once<T extends object>(
+    userId: string,
+    key: string | undefined,
+    operation: string,
+    payload: unknown,
+    write: (tx: DbClient) => Promise<T>,
+  ): Promise<T> {
+    return key === undefined
+      ? this.prisma.$transaction(write)
+      : this.idempotency.run(userId, key, operation, payload, write);
+  }
+
   /** Records income or an expense and posts it (api-specification.md §8.1). */
-  async create(
+  create(
     userId: string,
     input: CreateTransactionDto,
+    idempotencyKey?: string,
   ): Promise<TransactionView> {
     const amount = BigInt(input.amount);
-    const created = await this.prisma.$transaction(async (tx) => {
+    const write = async (tx: DbClient) => {
       const account = await this.usableAccount(
         tx,
         userId,
@@ -92,21 +108,29 @@ export class TransactionsService {
           currency: input.currency,
           description: input.description ?? null,
           transactionDate: new Date(input.transactionDate),
+          idempotencyKey: idempotencyKey ?? null,
         },
       });
       await this.postEntry(tx, userId, transaction.id, lines, input);
-      return transaction;
-    });
-    return toTransactionView(created);
+      return toTransactionView(transaction);
+    };
+    return this.once(
+      userId,
+      idempotencyKey,
+      'transactions.create',
+      input,
+      write,
+    );
   }
 
   /** Moves money between two of the user's accounts (api-specification.md §8.6). */
-  async createTransfer(
+  createTransfer(
     userId: string,
     input: CreateTransferDto,
+    idempotencyKey?: string,
   ): Promise<TransferView> {
     const amount = BigInt(input.amount);
-    const created = await this.prisma.$transaction(async (tx) => {
+    const write = async (tx: DbClient): Promise<TransferView> => {
       const source = await this.usableAccount(
         tx,
         userId,
@@ -145,21 +169,28 @@ export class TransactionsService {
           description: input.description ?? null,
           transactionDate: new Date(input.transactionDate),
           transferGroupId: crypto.randomUUID(),
+          idempotencyKey: idempotencyKey ?? null,
         },
       });
       await this.postEntry(tx, userId, transaction.id, lines, input);
-      return transaction;
-    });
-    return {
-      transferGroupId: created.transferGroupId!,
-      transactionId: created.id,
-      sourceAccountId: created.accountId,
-      destinationAccountId: created.destinationAccountId!,
-      amount: created.amount.toString(),
-      currency: created.currency,
-      status: created.status,
-      transactionDate: created.transactionDate,
+      return {
+        transferGroupId: transaction.transferGroupId!,
+        transactionId: transaction.id,
+        sourceAccountId: transaction.accountId,
+        destinationAccountId: transaction.destinationAccountId!,
+        amount: transaction.amount.toString(),
+        currency: transaction.currency,
+        status: transaction.status,
+        transactionDate: transaction.transactionDate,
+      };
     };
+    return this.once(
+      userId,
+      idempotencyKey,
+      'transactions.transfer',
+      input,
+      write,
+    );
   }
 
   private async postEntry(

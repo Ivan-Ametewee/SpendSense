@@ -285,3 +285,103 @@ describe('POST /api/v1/transactions/transfers', () => {
     expect(await balance(other.me, other.bank)).toBe('0');
   });
 });
+
+describe('Idempotency-Key', () => {
+  const expense = (accountId: string, amount = '15000') => ({
+    accountId,
+    type: 'EXPENSE',
+    amount,
+    description: 'Transport',
+  });
+  const count = (userId: string) =>
+    ctx.prisma.transaction.count({
+      where: { userId, type: { not: 'ADJUSTMENT' } },
+    });
+
+  it('does not create a duplicate when the same request is retried', async () => {
+    const { me, momo } = await setup();
+    const key = crypto.randomUUID();
+    const first = await record(me, expense(momo))
+      .set('Idempotency-Key', key)
+      .expect(201);
+    const retry = await record(me, expense(momo))
+      .set('Idempotency-Key', key)
+      .expect(201);
+    expect(retry.body).toEqual(first.body);
+    expect(await count(me.id)).toBe(1);
+    expect(await balance(me, momo)).toBe('85000');
+  });
+
+  it('refuses the same key with a different payload (409 IDEMPOTENCY_KEY_REUSED)', async () => {
+    const { me, momo } = await setup();
+    const key = crypto.randomUUID();
+    await record(me, expense(momo)).set('Idempotency-Key', key).expect(201);
+    const res = await record(me, expense(momo, '15001'))
+      .set('Idempotency-Key', key)
+      .expect(409);
+    expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(await count(me.id)).toBe(1);
+  });
+
+  it('records exactly one transaction for concurrent duplicates', async () => {
+    const { me, momo } = await setup();
+    const key = crypto.randomUUID();
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        record(me, expense(momo)).set('Idempotency-Key', key),
+      ),
+    );
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect(new Set(results.map((r) => r.body.data.id)).size).toBe(1);
+    expect(await count(me.id)).toBe(1);
+    expect(await balance(me, momo)).toBe('85000');
+  });
+
+  it('keeps keys separate per user', async () => {
+    const a = await setup();
+    const b = await setup();
+    const key = crypto.randomUUID();
+    const ra = await record(a.me, expense(a.momo))
+      .set('Idempotency-Key', key)
+      .expect(201);
+    const rb = await record(b.me, expense(b.momo))
+      .set('Idempotency-Key', key)
+      .expect(201);
+    expect(rb.body.data.id).not.toBe(ra.body.data.id);
+  });
+
+  it('lets a key be reused after the first attempt failed', async () => {
+    const { me, momo } = await setup();
+    const key = crypto.randomUUID();
+    await record(me, { ...expense(momo), currency: 'USD' })
+      .set('Idempotency-Key', key)
+      .expect(422);
+    await record(me, expense(momo)).set('Idempotency-Key', key).expect(201);
+    expect(await count(me.id)).toBe(1);
+  });
+
+  it('applies to transfers too', async () => {
+    const { me, momo, bank } = await setup();
+    const key = crypto.randomUUID();
+    const body = {
+      sourceAccountId: momo,
+      destinationAccountId: bank,
+      amount: '100',
+    };
+    const first = await transfer(me, body)
+      .set('Idempotency-Key', key)
+      .expect(201);
+    const retry = await transfer(me, body)
+      .set('Idempotency-Key', key)
+      .expect(201);
+    expect(retry.body).toEqual(first.body);
+    expect(await balance(me, bank)).toBe('100');
+  });
+
+  it('rejects an over-long key (400)', async () => {
+    const { me, momo } = await setup();
+    await record(me, expense(momo))
+      .set('Idempotency-Key', 'k'.repeat(256))
+      .expect(400);
+  });
+});

@@ -4,6 +4,7 @@ import { AuthenticationModule } from '@nestjs/authentication';
 import { validateEnv } from './config/env.validation.js';
 import { OwnershipModule } from './common/ownership/ownership.module.js';
 import { PrismaModule } from './infrastructure/database/prisma.module.js';
+import { IdempotencyModule } from './infrastructure/idempotency/idempotency.module.js';
 import { AccountingModule } from './modules/accounting/accounting.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { TransactionsModule } from './modules/transactions/transactions.module.js';
@@ -22,6 +23,7 @@ import { UsersModule } from './modules/users/users.module.js';
       validate: validateEnv,
     }),
     PrismaModule,
+    IdempotencyModule,
     OwnershipModule,
     // Global guard: every route requires a valid Supabase token unless
     // marked @Public().

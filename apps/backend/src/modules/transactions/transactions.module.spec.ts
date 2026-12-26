@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module.js';
 import { PrismaModule } from '../../infrastructure/database/prisma.module.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { IdempotencyModule } from '../../infrastructure/idempotency/idempotency.module.js';
 import { JournalService } from '../accounting/application/services/journal.service.js';
 import { TransactionsModule } from './transactions.module.js';
 import { TransactionsService } from './transactions.service.js';
@@ -18,6 +19,7 @@ describe('TransactionsModule', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true }),
         PrismaModule,
+        IdempotencyModule,
         TransactionsModule,
       ],
     })
