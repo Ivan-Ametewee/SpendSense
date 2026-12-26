@@ -169,3 +169,89 @@ describe('Total income (Task 4.1.2)', () => {
     expect(plain(await summary.income(me.id, december))).toEqual({});
   });
 });
+
+describe('Total expenses (Task 4.1.3)', () => {
+  it('sums posted expenses dated in the period; reversals cancel out', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '900000');
+    await record(me, bank, 'EXPENSE', '120000', '2026-12-01T00:00:00.000Z');
+    await record(me, bank, 'EXPENSE', '30000', '2026-12-31T23:59:59.999Z');
+    await record(me, bank, 'EXPENSE', '5000', '2027-01-01T00:00:00.000Z');
+    await record(me, bank, 'INCOME', '999', '2026-12-15T00:00:00.000Z');
+    const wrong = await record(
+      me,
+      bank,
+      'EXPENSE',
+      '7000',
+      '2026-12-16T00:00:00.000Z',
+    );
+    await as(me, http().post(`/api/v1/transactions/${wrong}/reverse`))
+      .send({})
+      .expect(201);
+    expect(plain(await summary.expenses(me.id, december))).toEqual({
+      GHS: 150000n,
+    });
+  });
+
+  it('counts loan interest and fees, never repaid principal or money lent', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '300000');
+    const loan = (
+      await as(me, http().post('/api/v1/debts'))
+        .send({
+          name: 'Loan',
+          type: 'MONEY_OWED',
+          principalAmount: '100000',
+          currency: 'GHS',
+          accountId: bank,
+        })
+        .expect(201)
+    ).body.data;
+    await as(me, http().post(`/api/v1/debts/${loan.id}/payments`))
+      .send({
+        accountId: bank,
+        amount: '55000',
+        interestAmount: '4000',
+        feeAmount: '1000',
+        currency: 'GHS',
+        paymentDate: '2026-12-20T10:00:00Z',
+      })
+      .expect(201);
+    await as(me, http().post('/api/v1/debts'))
+      .send({
+        name: 'Kofi',
+        type: 'MONEY_LENT',
+        principalAmount: '20000',
+        currency: 'GHS',
+        accountId: bank,
+      })
+      .expect(201);
+    const all = { from: new Date('2026-01-01'), to: new Date('2028-01-01') };
+    expect(plain(await summary.expenses(me.id, all))).toEqual({ GHS: 5000n });
+  });
+
+  it('counts paid commitment occurrences as expenses', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '300000');
+    const c = (
+      await as(me, http().post('/api/v1/commitments'))
+        .send({
+          name: 'Rent',
+          amount: '120000',
+          currency: 'GHS',
+          frequency: 'ONE_TIME',
+          nextDueDate: '2027-01-01',
+        })
+        .expect(201)
+    ).body.data;
+    const event = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: c.id },
+    });
+    await as(me, http().post(`/api/v1/scheduled-events/${event.id}/pay`))
+      .send({ accountId: bank, paidAt: '2026-12-28T09:00:00Z' })
+      .expect(201);
+    expect(plain(await summary.expenses(me.id, december))).toEqual({
+      GHS: 120000n,
+    });
+  });
+});

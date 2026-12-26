@@ -54,6 +54,16 @@ export class FinancialSummaryService {
   }
 
   /**
+   * Total expenses in a period (Task 4.1.3): net debits to the Expenses
+   * ledger from posted entries dated in the period. Loan interest and fees
+   * count; repaid principal and money lent do not (they are liabilities and
+   * assets, not spending).
+   */
+  expenses(userId: string, period: Period, db: DbClient = this.prisma) {
+    return this.ledgerFlow(userId, SystemAccountCode.EXPENSES, period, db);
+  }
+
+  /**
    * Debits minus credits posted to a system ledger by entries dated in the
    * period, per currency.
    */
