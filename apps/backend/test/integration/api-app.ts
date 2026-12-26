@@ -1,0 +1,45 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { App } from 'supertest/types.js';
+import { AppModule } from '../../src/app.module.js';
+import { configureApp } from '../../src/app.setup.js';
+import { PrismaService } from '../../src/infrastructure/database/prisma.service.js';
+import { SupabaseJwtVerifier } from '../../src/modules/auth/supabase-jwt.verifier.js';
+import { createTestAuth } from '../support/test-auth.js';
+
+/**
+ * The real application against the development database, with Supabase
+ * token verification swapped for a local test signer. Tests must delete the
+ * users they create (see `cleanup`).
+ */
+export async function createApiApp() {
+  const auth = await createTestAuth();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(SupabaseJwtVerifier)
+    .useValue(auth.verifier)
+    .compile();
+  const app: INestApplication<App> = moduleRef.createNestApplication();
+  configureApp(app);
+  await app.init();
+  const prisma = app.get(PrismaService);
+  const createdUserIds = new Set<string>();
+
+  return {
+    app,
+    prisma,
+    auth,
+    /** A fresh user id with a valid bearer token, tracked for cleanup. */
+    async newUser() {
+      const id = crypto.randomUUID();
+      createdUserIds.add(id);
+      const email = `it-${id}@example.com`;
+      return { id, email, token: await auth.sign(id, { email }) };
+    },
+    async close() {
+      await prisma.user.deleteMany({
+        where: { id: { in: [...createdUserIds] } },
+      });
+      await app.close();
+    },
+  };
+}
