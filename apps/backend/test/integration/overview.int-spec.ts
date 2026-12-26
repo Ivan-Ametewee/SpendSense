@@ -76,3 +76,96 @@ describe('Total liquid balance (Task 4.1.1)', () => {
     expect(plain(await summary.liquidBalance(me.id))).toEqual({});
   });
 });
+
+const record = (
+  u: User,
+  accountId: string,
+  type: string,
+  amount: string,
+  at: string,
+) =>
+  as(u, http().post('/api/v1/transactions'))
+    .send({ accountId, type, amount, currency: 'GHS', transactionDate: at })
+    .expect(201)
+    .then((r) => r.body.data.id as string);
+
+const december = {
+  from: new Date('2026-12-01T00:00:00Z'),
+  to: new Date('2027-01-01T00:00:00Z'),
+};
+
+describe('Total income (Task 4.1.2)', () => {
+  it('sums posted income dated in the period, boundaries included once', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '0');
+    await record(me, bank, 'INCOME', '500000', '2026-12-01T00:00:00.000Z'); // first instant
+    await record(me, bank, 'INCOME', '20000', '2026-12-31T23:59:59.999Z'); // last instant
+    await record(me, bank, 'INCOME', '70000', '2027-01-01T00:00:00.000Z'); // next period
+    await record(me, bank, 'INCOME', '30000', '2026-11-30T23:59:59.999Z'); // previous period
+    expect(plain(await summary.income(me.id, december))).toEqual({
+      GHS: 520000n,
+    });
+  });
+
+  it('ignores expenses, transfers and opening balances; reversals cancel out', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '900000');
+    const momo = await account(me, 'MOBILE_MONEY', '0');
+    await record(me, bank, 'INCOME', '100000', '2026-12-10T10:00:00Z');
+    await record(me, bank, 'EXPENSE', '40000', '2026-12-11T10:00:00Z');
+    const mistaken = await record(
+      me,
+      bank,
+      'INCOME',
+      '60000',
+      '2026-12-12T10:00:00Z',
+    );
+    await as(me, http().post(`/api/v1/transactions/${mistaken}/reverse`))
+      .send({})
+      .expect(201);
+    await as(me, http().post('/api/v1/transactions/transfers'))
+      .send({
+        sourceAccountId: bank,
+        destinationAccountId: momo,
+        amount: '50000',
+        currency: 'GHS',
+        transactionDate: '2026-12-13T10:00:00Z',
+      })
+      .expect(201);
+    const all = { from: new Date('2026-01-01'), to: new Date('2028-01-01') };
+    expect(plain(await summary.income(me.id, all))).toEqual({ GHS: 100000n });
+  });
+
+  it('includes interest received on money lent, but not the principal', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '100000');
+    const debt = (
+      await as(me, http().post('/api/v1/debts'))
+        .send({
+          name: 'Kofi',
+          type: 'MONEY_LENT',
+          principalAmount: '20000',
+          currency: 'GHS',
+          accountId: bank,
+        })
+        .expect(201)
+    ).body.data;
+    await as(me, http().post(`/api/v1/debts/${debt.id}/payments`))
+      .send({
+        accountId: bank,
+        amount: '21500',
+        interestAmount: '1500',
+        currency: 'GHS',
+        paymentDate: '2026-12-20T10:00:00Z',
+      })
+      .expect(201);
+    expect(plain(await summary.income(me.id, december))).toEqual({
+      GHS: 1500n,
+    });
+  });
+
+  it('is empty without income', async () => {
+    const me = await userWithProfile();
+    expect(plain(await summary.income(me.id, december))).toEqual({});
+  });
+});

@@ -3,6 +3,8 @@ import type { AccountType } from '../../generated/prisma/enums.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LedgerBalanceService } from '../accounting/application/services/ledger-balance.service.js';
+import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
+import type { Period } from './domain/period.js';
 import {
   sumByCurrency,
   type CurrencyTotals,
@@ -34,6 +36,51 @@ export class FinancialSummaryService {
    */
   liquidBalance(userId: string, db: DbClient = this.prisma) {
     return this.accountBalances(userId, LIQUID_ACCOUNT_TYPES, db);
+  }
+
+  /**
+   * Total income in a period (Task 4.1.2): net credits to the Income ledger
+   * from posted entries dated in the period. This includes interest received
+   * on money lent, and a reversal cancels what it reverses.
+   */
+  async income(userId: string, period: Period, db: DbClient = this.prisma) {
+    const flow = await this.ledgerFlow(
+      userId,
+      SystemAccountCode.INCOME,
+      period,
+      db,
+    );
+    return new Map([...flow].map(([c, net]) => [c, -net] as const));
+  }
+
+  /**
+   * Debits minus credits posted to a system ledger by entries dated in the
+   * period, per currency.
+   */
+  protected async ledgerFlow(
+    userId: string,
+    code: string,
+    period: Period,
+    db: DbClient,
+  ): Promise<CurrencyTotals> {
+    const sums = await db.journalLine.groupBy({
+      by: ['currency'],
+      where: {
+        ledgerAccount: { userId, code },
+        journalEntry: {
+          userId,
+          status: 'POSTED',
+          entryDate: { gte: period.from, lt: period.to },
+        },
+      },
+      _sum: { debitAmount: true, creditAmount: true },
+    });
+    return sumByCurrency(
+      sums.map((s) => ({
+        currency: s.currency,
+        amount: (s._sum.debitAmount ?? 0n) - (s._sum.creditAmount ?? 0n),
+      })),
+    );
   }
 
   /** Sum of the ledger balances of the user's accounts of these types. */
