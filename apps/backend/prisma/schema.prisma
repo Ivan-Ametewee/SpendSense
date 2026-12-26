@@ -12,6 +12,18 @@ datasource db {
 }
 
 // ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum AccountType {
+  CASH
+  BANK
+  MOBILE_MONEY
+  SAVINGS
+  OTHER
+}
+
+// ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
 
@@ -26,6 +38,7 @@ model User {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   preference UserPreference?
+  accounts   Account[]
 
   @@map("users")
 }
@@ -48,4 +61,32 @@ model UserPreference {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_preferences")
+}
+
+// ---------------------------------------------------------------------------
+// Accounts
+// ---------------------------------------------------------------------------
+
+/// A real-world place the user keeps money (cash, bank, Mobile Money...).
+/// There is no stored current balance: balances are derived from
+/// `openingBalance` plus posted journal entries.
+model Account {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  name        String
+  accountType AccountType @map("account_type")
+  currency    String      @db.VarChar(3)
+
+  /// Balance when the account was added, in minor units.
+  openingBalance BigInt @default(0) @map("opening_balance")
+
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, isActive])
+  @@map("accounts")
 }
