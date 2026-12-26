@@ -172,6 +172,25 @@ const expect_ = (u: User, body: object) =>
     ...body,
   });
 
+/** A fresh GHS account of the user's (balance 0). */
+async function newAccount(u: User, name = 'Bank') {
+  return (
+    await as(u, http().post('/api/v1/accounts'))
+      .send({ name, accountType: 'BANK', currency: 'GHS' })
+      .expect(201)
+  ).body.data.id as string;
+}
+
+/** Confirms receipt through the real endpoint. */
+async function markReceived(u: User, expectedIncomeId: string) {
+  return as(
+    u,
+    http().post(`/api/v1/expected-income/${expectedIncomeId}/receive`),
+  )
+    .send({ accountId: await newAccount(u) })
+    .expect(201);
+}
+
 describe('POST /api/v1/expected-income (Task 3.2.4)', () => {
   it('records expected income for a source without touching balances', async () => {
     const me = await userWithProfile();
@@ -199,6 +218,8 @@ describe('POST /api/v1/expected-income (Task 3.2.4)', () => {
       status: 'EXPECTED',
       notes: 'Expected monthly salary',
       receivedAt: null,
+      receivedAmount: null,
+      receivedTransactionId: null,
       createdAt: expect.any(String),
     });
     expect(
@@ -321,10 +342,12 @@ describe('PATCH /api/v1/expected-income/:id (Task 3.2.5)', () => {
     async (status) => {
       const me = await userWithProfile();
       const e = await create(me);
-      await ctx.prisma.expectedIncome.update({
-        where: { id: e.id },
-        data: { status },
-      });
+      if (status === 'RECEIVED') await markReceived(me, e.id);
+      else
+        await ctx.prisma.expectedIncome.update({
+          where: { id: e.id },
+          data: { status },
+        });
       const res = await patch(me, e.id, { amount: '1' }).expect(409);
       expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
     },
@@ -388,10 +411,7 @@ describe('POST /api/v1/expected-income/:id/cancel (Task 3.2.6)', () => {
   it('cannot cancel income that was already received (409)', async () => {
     const me = await userWithProfile();
     const e = await create(me);
-    await ctx.prisma.expectedIncome.update({
-      where: { id: e.id },
-      data: { status: 'RECEIVED' },
-    });
+    await markReceived(me, e.id);
     const res = await cancel(me, e.id).expect(409);
     expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
   });
@@ -491,5 +511,175 @@ describe('GET /api/v1/expected-income (Task 3.2.7)', () => {
   ])('rejects %s (400)', async (q) => {
     const me = await userWithProfile();
     await list(me, q).expect(400);
+  });
+});
+
+describe('POST /api/v1/expected-income/:id/receive (Task 3.2.8)', () => {
+  const receive = (u: User, id: string, body: object) =>
+    as(u, http().post(`/api/v1/expected-income/${id}/receive`)).send(body);
+  const balance = async (u: User, accountId: string) =>
+    (await as(u, http().get(`/api/v1/accounts/${accountId}`)).expect(200)).body
+      .data.balance;
+
+  async function salary() {
+    const me = await userWithProfile();
+    const job = (
+      await createSource(me, { name: 'Job', frequency: 'MONTHLY' }).expect(201)
+    ).body.data;
+    const e = (
+      await expect_(me, {
+        incomeSourceId: job.id,
+        amount: '500000',
+        expectedDate: '2027-01-25',
+      }).expect(201)
+    ).body.data;
+    const bank = await newAccount(me);
+    return { me, job, e, bank };
+  }
+
+  it('does not affect balances until receipt is confirmed', async () => {
+    const { me, bank } = await salary();
+    expect(await balance(me, bank)).toBe('0');
+    expect(
+      await ctx.prisma.transaction.count({
+        where: { userId: me.id, type: 'INCOME' },
+      }),
+    ).toBe(0);
+  });
+
+  it('records the income, marks it received and links the two', async () => {
+    const { me, e, bank } = await salary();
+    const res = await receive(me, e.id, {
+      accountId: bank,
+      receivedDate: '2027-01-25T09:00:00Z',
+    }).expect(201);
+    expect(res.body.data).toEqual({
+      expectedIncomeId: e.id,
+      transactionId: expect.any(String),
+      status: 'RECEIVED',
+      expectedAmount: '500000',
+      receivedAmount: '500000',
+      currency: 'GHS',
+      receivedAt: '2027-01-25T09:00:00.000Z',
+    });
+    expect(await balance(me, bank)).toBe('500000');
+
+    const t = (
+      await as(
+        me,
+        http().get(`/api/v1/transactions/${res.body.data.transactionId}`),
+      ).expect(200)
+    ).body.data;
+    expect(t).toMatchObject({
+      type: 'INCOME',
+      accountId: bank,
+      amount: '500000',
+      description: 'Job',
+      transactionDate: '2027-01-25T09:00:00.000Z',
+      accounting: { status: 'POSTED' },
+    });
+    const listed = await as(
+      me,
+      http().get('/api/v1/expected-income?status=RECEIVED'),
+    ).expect(200);
+    expect(listed.body.data[0]).toMatchObject({
+      id: e.id,
+      status: 'RECEIVED',
+      receivedAmount: '500000',
+      receivedTransactionId: res.body.data.transactionId,
+    });
+  });
+
+  it('preserves both values when a different amount arrives', async () => {
+    const { me, e, bank } = await salary();
+    const res = await receive(me, e.id, {
+      accountId: bank,
+      receivedAmount: '450000',
+    }).expect(201);
+    expect(res.body.data).toMatchObject({
+      expectedAmount: '500000',
+      receivedAmount: '450000',
+    });
+    expect(await balance(me, bank)).toBe('450000');
+  });
+
+  it('is idempotent: confirming again returns the same receipt', async () => {
+    const { me, e, bank } = await salary();
+    const first = await receive(me, e.id, { accountId: bank }).expect(201);
+    const again = await receive(me, e.id, { accountId: bank }).expect(201);
+    expect(again.body.data).toEqual(first.body.data);
+    expect(await balance(me, bank)).toBe('500000');
+  });
+
+  it('records money once under concurrent confirmations', async () => {
+    const { me, e, bank } = await salary();
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => receive(me, e.id, { accountId: bank })),
+    );
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect(new Set(results.map((r) => r.body.data.transactionId)).size).toBe(1);
+    expect(await balance(me, bank)).toBe('500000');
+  });
+
+  it('supports Idempotency-Key, refusing reuse with a different payload', async () => {
+    const { me, e, bank } = await salary();
+    const key = crypto.randomUUID();
+    await receive(me, e.id, { accountId: bank })
+      .set('Idempotency-Key', key)
+      .expect(201);
+    await receive(me, e.id, { accountId: bank })
+      .set('Idempotency-Key', key)
+      .expect(201);
+    const res = await receive(me, e.id, {
+      accountId: bank,
+      receivedAmount: '1',
+    })
+      .set('Idempotency-Key', key)
+      .expect(409);
+    expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(await balance(me, bank)).toBe('500000');
+  });
+
+  it('changes nothing if the income cannot be recorded', async () => {
+    const { me, e, bank } = await salary();
+    await as(me, http().patch(`/api/v1/accounts/${bank}`))
+      .send({ isActive: false })
+      .expect(200);
+    const res = await receive(me, e.id, { accountId: bank }).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNT_INACTIVE');
+    const now = await ctx.prisma.expectedIncome.findUniqueOrThrow({
+      where: { id: e.id },
+    });
+    expect(now).toMatchObject({
+      status: 'EXPECTED',
+      receivedTransactionId: null,
+    });
+  });
+
+  it('cannot receive cancelled income (409)', async () => {
+    const { me, e, bank } = await salary();
+    await as(me, http().post(`/api/v1/expected-income/${e.id}/cancel`))
+      .send({})
+      .expect(200);
+    await receive(me, e.id, { accountId: bank }).expect(409);
+    expect(await balance(me, bank)).toBe('0');
+  });
+
+  it("cannot receive another user's income, or into another user's account", async () => {
+    const mine = await salary();
+    const theirs = await salary();
+    await receive(mine.me, theirs.e.id, { accountId: mine.bank }).expect(404);
+    await receive(mine.me, mine.e.id, { accountId: theirs.bank }).expect(404);
+    expect(await balance(theirs.me, theirs.bank)).toBe('0');
+  });
+
+  it('is protected by the database: RECEIVED always has a linked transaction', async () => {
+    const { e } = await salary();
+    await expect(
+      ctx.prisma.expectedIncome.update({
+        where: { id: e.id },
+        data: { status: 'RECEIVED' },
+      }),
+    ).rejects.toThrow(/expected_income_receipt_check/);
   });
 });

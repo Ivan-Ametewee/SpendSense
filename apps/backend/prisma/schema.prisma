@@ -412,17 +412,19 @@ model Transaction {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user                 User                  @relation(fields: [userId], references: [id])
-  account              Account               @relation("TransactionAccount", fields: [accountId], references: [id])
-  destinationAccount   Account?              @relation("TransferDestination", fields: [destinationAccountId], references: [id], onDelete: Restrict)
-  category             TransactionCategory?  @relation(fields: [categoryId], references: [id])
-  reversedBy           Transaction?          @relation("TransactionReversal", fields: [reversedById], references: [id])
-  reversalOf           Transaction?          @relation("TransactionReversal")
-  journalEntry         JournalEntry?
+  user                   User                  @relation(fields: [userId], references: [id])
+  account                Account               @relation("TransactionAccount", fields: [accountId], references: [id])
+  destinationAccount     Account?              @relation("TransferDestination", fields: [destinationAccountId], references: [id], onDelete: Restrict)
+  category               TransactionCategory?  @relation(fields: [categoryId], references: [id])
+  reversedBy             Transaction?          @relation("TransactionReversal", fields: [reversedById], references: [id])
+  reversalOf             Transaction?          @relation("TransactionReversal")
+  journalEntry           JournalEntry?
   /// Scheduled occurrence this transaction settled, if any.
-  settledEvent         ScheduledEvent?
-  savingsContributions SavingsContribution[]
-  debtPayments         DebtPayment[]
+  settledEvent           ScheduledEvent?
+  /// Expected income this transaction confirmed as received, if any.
+  receivedExpectedIncome ExpectedIncome?       @relation("ExpectedIncomeReceipt")
+  savingsContributions   SavingsContribution[]
+  debtPayments           DebtPayment[]
 
   @@unique([userId, idempotencyKey])
   @@index([destinationAccountId, transactionDate])
@@ -503,6 +505,11 @@ model ExpectedIncome {
   expectedDate DateTime  @map("expected_date") @db.Date
   receivedAt   DateTime? @map("received_at") @db.Timestamptz(3)
 
+  /// Set on receipt: what actually arrived (may differ from `amount`).
+  receivedAmount        BigInt? @map("received_amount")
+  /// Set on receipt: the income transaction that recorded the money.
+  receivedTransactionId String? @unique @map("received_transaction_id") @db.Uuid
+
   confidence ConfidenceLevel      @default(MEDIUM)
   status     FinancialEventStatus @default(EXPECTED)
 
@@ -511,9 +518,10 @@ model ExpectedIncome {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user           User            @relation(fields: [userId], references: [id])
-  incomeSource   IncomeSource?   @relation(fields: [incomeSourceId], references: [id])
-  scheduledEvent ScheduledEvent?
+  user                User            @relation(fields: [userId], references: [id])
+  incomeSource        IncomeSource?   @relation(fields: [incomeSourceId], references: [id])
+  receivedTransaction Transaction?    @relation("ExpectedIncomeReceipt", fields: [receivedTransactionId], references: [id], onDelete: Restrict)
+  scheduledEvent      ScheduledEvent?
 
   @@index([userId, expectedDate])
   @@index([userId, status])

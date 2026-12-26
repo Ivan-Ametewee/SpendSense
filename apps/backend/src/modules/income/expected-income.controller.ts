@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
   Patch,
@@ -14,6 +15,7 @@ import { paginated } from '../../common/http/pagination.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { CreateExpectedIncomeDto } from './dto/create-expected-income.dto.js';
 import { ListExpectedIncomeQuery } from './dto/list-expected-income.query.js';
+import { ReceiveExpectedIncomeDto } from './dto/receive-expected-income.dto.js';
 import { UpdateExpectedIncomeDto } from './dto/update-expected-income.dto.js';
 import { ExpectedIncomeService } from './expected-income.service.js';
 
@@ -54,5 +56,23 @@ export class ExpectedIncomeController {
     @Param('expectedIncomeId', ParseIdPipe) expectedIncomeId: string,
   ) {
     return ok(await this.expectedIncome.cancel(userId, expectedIncomeId));
+  }
+
+  /** Records the actual income; send Idempotency-Key for safe retries. */
+  @Post(':expectedIncomeId/receive')
+  async receive(
+    @CurrentUserId() userId: string,
+    @Param('expectedIncomeId', ParseIdPipe) expectedIncomeId: string,
+    @Body() body: ReceiveExpectedIncomeDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return ok(
+      await this.expectedIncome.receive(
+        userId,
+        expectedIncomeId,
+        body,
+        idempotencyKey,
+      ),
+    );
   }
 }

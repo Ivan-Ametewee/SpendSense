@@ -169,4 +169,59 @@ describe('Cross-user access', () => {
     });
     expect([now.name, now.isActive]).toEqual(['Transport', true]);
   });
+
+  it("cannot read or act on another user's income records", async () => {
+    const asBob = (r: request.Test) =>
+      r.set('Authorization', `Bearer ${bob.token}`);
+    const source = (
+      await asBob(request(server()).post('/api/v1/income'))
+        .send({ name: 'Job', frequency: 'MONTHLY', currency: 'GHS' })
+        .expect(201)
+    ).body.data;
+    const expected = (
+      await asBob(request(server()).post('/api/v1/expected-income'))
+        .send({ amount: '1000', currency: 'GHS', expectedDate: '2027-01-25' })
+        .expect(201)
+    ).body.data;
+    const aliceAccount = (
+      await asAlice(request(server()).post('/api/v1/accounts'))
+        .send({ name: 'Mine', accountType: 'CASH', currency: 'GHS' })
+        .expect(201)
+    ).body.data;
+
+    await asAlice(request(server()).get(`/api/v1/income/${source.id}`)).expect(
+      404,
+    );
+    const sources = await asAlice(
+      request(server()).get('/api/v1/income'),
+    ).expect(200);
+    expect(sources.body.data.map((x: { id: string }) => x.id)).not.toContain(
+      source.id,
+    );
+    const listed = await asAlice(
+      request(server()).get('/api/v1/expected-income'),
+    ).expect(200);
+    expect(listed.body.data.map((x: { id: string }) => x.id)).not.toContain(
+      expected.id,
+    );
+    await asAlice(
+      request(server()).patch(`/api/v1/expected-income/${expected.id}`),
+    )
+      .send({ amount: '1' })
+      .expect(404);
+    await asAlice(
+      request(server()).post(`/api/v1/expected-income/${expected.id}/cancel`),
+    )
+      .send({})
+      .expect(404);
+    await asAlice(
+      request(server()).post(`/api/v1/expected-income/${expected.id}/receive`),
+    )
+      .send({ accountId: aliceAccount.id })
+      .expect(404);
+    const now = await ctx.prisma.expectedIncome.findUniqueOrThrow({
+      where: { id: expected.id },
+    });
+    expect([now.status, now.amount]).toEqual(['EXPECTED', 1000n]);
+  });
 });

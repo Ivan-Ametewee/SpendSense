@@ -13,6 +13,10 @@ export interface ExpectedIncomeView {
   status: string;
   notes: string | null;
   receivedAt: Date | null;
+  /** What actually arrived, once received (may differ from `amount`). */
+  receivedAmount: string | null;
+  /** The income transaction that recorded it, once received. */
+  receivedTransactionId: string | null;
   createdAt: Date;
 }
 
@@ -29,6 +33,8 @@ export function toExpectedIncomeView(
     status: e.status,
     notes: e.notes,
     receivedAt: e.receivedAt,
+    receivedAmount: e.receivedAmount?.toString() ?? null,
+    receivedTransactionId: e.receivedTransactionId,
     createdAt: e.createdAt,
   };
 }

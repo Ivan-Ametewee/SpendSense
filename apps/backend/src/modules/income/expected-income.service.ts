@@ -10,9 +10,13 @@ import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { FinancialEventStatus } from '../../generated/prisma/enums.js';
+import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { IdempotencyService } from '../../infrastructure/idempotency/idempotency.service.js';
+import { TransactionsService } from '../transactions/transactions.service.js';
 import type { CreateExpectedIncomeDto } from './dto/create-expected-income.dto.js';
 import type { ListExpectedIncomeQuery } from './dto/list-expected-income.query.js';
+import type { ReceiveExpectedIncomeDto } from './dto/receive-expected-income.dto.js';
 import type { UpdateExpectedIncomeDto } from './dto/update-expected-income.dto.js';
 import {
   toExpectedIncomeView,
@@ -25,7 +29,91 @@ import {
  */
 @Injectable()
 export class ExpectedIncomeService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly transactions: TransactionsService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
+
+  /**
+   * Confirms receipt (spec §10.4): records the actual income transaction and
+   * its journal entry, marks the expected income RECEIVED and links the two,
+   * atomically. Both the expected and received amounts are kept.
+   *
+   * Idempotent: confirming again returns the original receipt. Concurrent
+   * confirmations are serialised by a row lock, so money is recorded once.
+   */
+  receive(
+    userId: string,
+    expectedIncomeId: string,
+    input: ReceiveExpectedIncomeDto,
+    idempotencyKey?: string,
+  ): Promise<ReceiptView> {
+    const write = (tx: DbClient) =>
+      this.receiveWithin(tx, userId, expectedIncomeId, input);
+    return idempotencyKey === undefined
+      ? this.prisma.$transaction(write)
+      : this.idempotency.run(
+          userId,
+          idempotencyKey,
+          'expected-income.receive',
+          [expectedIncomeId, input],
+          write,
+        );
+  }
+
+  private async receiveWithin(
+    tx: DbClient,
+    userId: string,
+    expectedIncomeId: string,
+    input: ReceiveExpectedIncomeDto,
+  ): Promise<ReceiptView> {
+    // Lock the row: a concurrent confirmation waits, then sees RECEIVED.
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM expected_income
+      WHERE id = ${expectedIncomeId}::uuid AND user_id = ${userId}::uuid
+      FOR UPDATE`;
+    if (locked.length === 0) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that record.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const expected = await tx.expectedIncome.findUniqueOrThrow({
+      where: { id: expectedIncomeId },
+      include: { incomeSource: { select: { name: true } } },
+    });
+    if (expected.status === 'RECEIVED') return toReceiptView(expected);
+    if (!(OPEN_STATUSES as readonly string[]).includes(expected.status)) {
+      throw closed();
+    }
+
+    const receivedAmount = input.receivedAmount ?? expected.amount.toString();
+    const receivedAt = input.receivedDate
+      ? new Date(input.receivedDate)
+      : new Date();
+    const transaction = await this.transactions.createWithin(tx, userId, {
+      accountId: input.accountId,
+      categoryId: input.categoryId,
+      type: 'INCOME',
+      amount: receivedAmount,
+      currency: expected.currency,
+      description:
+        input.description ?? expected.incomeSource?.name ?? 'Expected income',
+      transactionDate: receivedAt.toISOString(),
+    });
+    const updated = await tx.expectedIncome.update({
+      where: { id: expected.id },
+      data: {
+        status: 'RECEIVED',
+        receivedAt,
+        receivedAmount: BigInt(receivedAmount),
+        receivedTransactionId: transaction.id,
+      },
+    });
+    return toReceiptView(updated);
+  }
 
   async create(
     userId: string,
@@ -232,4 +320,28 @@ function closed() {
     'This expected income has already been received or cancelled.',
     HttpStatus.CONFLICT,
   );
+}
+
+export interface ReceiptView {
+  expectedIncomeId: string;
+  transactionId: string;
+  status: 'RECEIVED';
+  expectedAmount: string;
+  receivedAmount: string;
+  currency: string;
+  receivedAt: Date;
+}
+
+function toReceiptView(
+  e: Prisma.ExpectedIncomeGetPayload<object>,
+): ReceiptView {
+  return {
+    expectedIncomeId: e.id,
+    transactionId: e.receivedTransactionId!,
+    status: 'RECEIVED',
+    expectedAmount: e.amount.toString(),
+    receivedAmount: e.receivedAmount!.toString(),
+    currency: e.currency,
+    receivedAt: e.receivedAt!,
+  };
 }

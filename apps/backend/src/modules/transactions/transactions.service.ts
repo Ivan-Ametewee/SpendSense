@@ -105,7 +105,11 @@ export class TransactionsService {
     );
   }
 
-  private async createWithin(
+  /**
+   * Records and posts income or an expense inside the caller's database
+   * transaction (for workflows such as confirming expected income).
+   */
+  async createWithin(
     tx: DbClient,
     userId: string,
     input: CreateTransactionDto,
