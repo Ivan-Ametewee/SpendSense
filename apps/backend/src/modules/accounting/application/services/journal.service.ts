@@ -52,16 +52,54 @@ export class JournalService {
         currency: input.currency,
         entryDate: input.entryDate,
         lines: {
-          create: lines.map((l) => ({
-            ledgerAccountId: l.ledgerAccountId,
-            debitAmount: l.side === 'DEBIT' ? l.amount.amount : 0n,
-            creditAmount: l.side === 'CREDIT' ? l.amount.amount : 0n,
-            currency: l.amount.currency.code,
-          })),
+          create: lines.map(toLineRow),
         },
       },
       include: { lines: true },
     });
+  }
+
+  /**
+   * Replaces a DRAFT entry's content. Posted entries are immutable: they can
+   * only be corrected by a reversal (409 TRANSACTION_ALREADY_POSTED).
+   */
+  updateDraft(
+    userId: string,
+    entryId: string,
+    input: JournalEntryInput,
+    db?: DbClient,
+  ) {
+    const run = async (tx: DbClient) => {
+      const lines = await this.validate(userId, input, tx);
+      // Conditional on DRAFT so a concurrent post cannot be overwritten.
+      const { count } = await tx.journalEntry.updateMany({
+        where: { id: entryId, userId, status: 'DRAFT' },
+        data: {
+          description: input.description ?? null,
+          entryDate: input.entryDate,
+          currency: input.currency,
+        },
+      });
+      if (count !== 1) {
+        const exists = await tx.journalEntry.findFirst({
+          where: { id: entryId, userId },
+          select: { id: true },
+        });
+        throw exists ? alreadyPosted() : notFound();
+      }
+      await tx.journalLine.deleteMany({ where: { journalEntryId: entryId } });
+      await tx.journalLine.createMany({
+        data: lines.map((l) => ({
+          journalEntryId: entryId,
+          ...toLineRow(l),
+        })),
+      });
+      return tx.journalEntry.findUniqueOrThrow({
+        where: { id: entryId },
+        include: { lines: true },
+      });
+    };
+    return db ? run(db) : this.prisma.$transaction(run);
   }
 
   /**
@@ -131,6 +169,15 @@ export class JournalService {
       throw toAppException(error);
     }
   }
+}
+
+function toLineRow(l: JournalLineSpec) {
+  return {
+    ledgerAccountId: l.ledgerAccountId,
+    debitAmount: l.side === 'DEBIT' ? l.amount.amount : 0n,
+    creditAmount: l.side === 'CREDIT' ? l.amount.amount : 0n,
+    currency: l.amount.currency.code,
+  };
 }
 
 export function toAppException(error: unknown): unknown {

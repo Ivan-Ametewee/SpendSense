@@ -181,3 +181,60 @@ describe('JournalService.post', () => {
       expect(e.code).toBe('RESOURCE_NOT_FOUND');
     }));
 });
+
+describe('JournalService.updateDraft', () => {
+  it('replaces the content of a draft', () =>
+    withRollback(prisma, async (tx) => {
+      const l = await setupLedger(tx);
+      const draft = await journal.createDraft(
+        l.user.id,
+        l.transaction.id,
+        expenseEntry(l),
+        tx,
+      );
+      const updated = await journal.updateDraft(
+        l.user.id,
+        draft.id,
+        { ...expenseEntry(l, '9000', '9000'), description: 'Dinner' },
+        tx,
+      );
+      expect(updated.description).toBe('Dinner');
+      expect(updated.lines.map((x) => x.debitAmount + x.creditAmount)).toEqual([
+        9000n,
+        9000n,
+      ]);
+    }));
+
+  it('cannot modify a posted entry', () =>
+    withRollback(prisma, async (tx) => {
+      const l = await setupLedger(tx);
+      const draft = await journal.createDraft(
+        l.user.id,
+        l.transaction.id,
+        expenseEntry(l),
+        tx,
+      );
+      await journal.post(l.user.id, draft.id, tx);
+      const e = await rejection(
+        journal.updateDraft(l.user.id, draft.id, expenseEntry(l, '1', '1'), tx),
+      );
+      expect(e.code).toBe('TRANSACTION_ALREADY_POSTED');
+      expect(await postedTotal(tx, l.expenses.id)).toBe(2550n);
+    }));
+
+  it("cannot modify another user's draft", () =>
+    withRollback(prisma, async (tx) => {
+      const l = await setupLedger(tx);
+      const other = await setupLedger(tx);
+      const draft = await journal.createDraft(
+        l.user.id,
+        l.transaction.id,
+        expenseEntry(l),
+        tx,
+      );
+      const e = await rejection(
+        journal.updateDraft(other.user.id, draft.id, expenseEntry(other), tx),
+      );
+      expect(e.code).toBe('RESOURCE_NOT_FOUND');
+    }));
+});
