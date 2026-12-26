@@ -11,6 +11,10 @@ import {
   OccurrenceGeneratorService,
   today,
 } from '../commitments/occurrence-generator.service.js';
+import {
+  debtBalances,
+  OPEN_STATUSES as OPEN_DEBT_STATUSES,
+} from '../debts/debt-balances.js';
 import { OPEN_STATUSES as OPEN_INCOME_STATUSES } from '../income/expected-income.service.js';
 import { FinancialOverviewService } from '../overview/financial-overview.service.js';
 import { LIQUID_ACCOUNT_TYPES } from '../overview/financial-summary.service.js';
@@ -50,13 +54,15 @@ export class SnapshotService {
     const until = new Date(
       today(now).getTime() + SNAPSHOT_HORIZON_DAYS * DAY_MS,
     );
-    const [prefs, position, accounts, commitments, income] = await Promise.all([
-      this.prisma.userPreference.findUnique({ where: { userId } }),
-      this.overview.overview(userId, { now }),
-      this.liquidAccounts(userId, currency, this.prisma),
-      this.commitmentEvents(userId, currency, until, this.prisma),
-      this.incomeEvents(userId, currency, until, this.prisma),
-    ]);
+    const [prefs, position, accounts, commitments, income, debts] =
+      await Promise.all([
+        this.prisma.userPreference.findUnique({ where: { userId } }),
+        this.overview.overview(userId, { now }),
+        this.liquidAccounts(userId, currency, this.prisma),
+        this.commitmentEvents(userId, currency, until, this.prisma),
+        this.incomeEvents(userId, currency, until, this.prisma),
+        this.debtEvents(userId, currency, today(now), until, this.prisma),
+      ]);
     const figures = [position.primary, ...position.otherCurrencies].find(
       (f) => f.currency === currency,
     );
@@ -74,7 +80,7 @@ export class SnapshotService {
         sourceVersion: 'unversioned',
         calculationVersion: SNAPSHOT_CALCULATION_VERSION,
         accounts: { create: accounts },
-        events: { create: [...commitments, ...income] },
+        events: { create: [...commitments, ...income, ...debts] },
       },
       include: {
         accounts: true,
@@ -190,5 +196,50 @@ export class SnapshotService {
       confidence: i.confidence,
       sourceId: i.id,
     }));
+  }
+
+  /**
+   * Forecast-relevant debt information (Task 5.2.5): what the user still
+   * owes on debts due by `until`, as one DEBT_REPAYMENT of the outstanding
+   * amount on the due date (OVERDUE when already past). Money owed to the
+   * user is not counted on, and savings goals have no schedule: a planned
+   * contribution is a commitment, captured with the bills.
+   */
+  private async debtEvents(
+    userId: string,
+    currency: string,
+    from: Date,
+    until: Date,
+    db: DbClient,
+  ): Promise<SnapshotEventData[]> {
+    const debts = await db.debt.findMany({
+      where: {
+        userId,
+        currency,
+        type: 'MONEY_OWED',
+        status: { not: 'CANCELLED' },
+        dueDate: { lte: until },
+      },
+      select: { id: true, principalAmount: true, status: true, dueDate: true },
+      orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
+    });
+    const balances = await debtBalances(db, debts);
+    return debts.flatMap((d) => {
+      const balance = balances.get(d.id);
+      if (!balance || !OPEN_DEBT_STATUSES.includes(balance.status)) return [];
+      if (balance.outstanding <= 0n || !d.dueDate) return [];
+      return [
+        {
+          eventType: 'DEBT_REPAYMENT' as const,
+          amount: balance.outstanding,
+          currency,
+          eventDate: d.dueDate,
+          status:
+            d.dueDate < from ? ('OVERDUE' as const) : ('EXPECTED' as const),
+          confidence: null,
+          sourceId: d.id,
+        },
+      ];
+    });
   }
 }

@@ -232,3 +232,63 @@ describe('Snapshot expected income (Task 5.2.4)', () => {
     expect(income[3].sourceId).toBe(salary.id);
   });
 });
+
+describe('Snapshot debt information (Task 5.2.5)', () => {
+  it('captures outstanding owed debts due within the horizon', async () => {
+    const { me, post, account } = await user();
+    const bank = await account('BANK', '900000');
+    const debt = (
+      name: string,
+      type: string,
+      principal: string,
+      due: number | null,
+      extra = {},
+    ) =>
+      post('/api/v1/debts', {
+        name,
+        type,
+        principalAmount: principal,
+        currency: 'GHS',
+        ...(due === null ? {} : { dueDate: day(due) }),
+        ...extra,
+      });
+    const loan = await debt('Loan', 'MONEY_OWED', '100000', 20, {
+      accountId: bank,
+    });
+    await post(`/api/v1/debts/${loan.id}/payments`, {
+      accountId: bank,
+      amount: '30000',
+      currency: 'GHS',
+      paymentDate: new Date().toISOString(),
+    });
+    const late = await debt('Late', 'MONEY_OWED', '8000', -4);
+    const paid = await debt('Paid', 'MONEY_OWED', '5000', 7, {
+      accountId: bank,
+    });
+    await post(`/api/v1/debts/${paid.id}/payments`, {
+      accountId: bank,
+      amount: '5000',
+      currency: 'GHS',
+      paymentDate: new Date().toISOString(),
+    });
+    await debt('Someday', 'MONEY_OWED', '9000', null);
+    await debt('Far', 'MONEY_OWED', '9000', 120);
+    await debt('Kofi', 'MONEY_LENT', '15000', 3, { accountId: bank });
+
+    const s = await snapshots.create(me.id, 'GHS');
+    expect(
+      ofType(s, 'DEBT_REPAYMENT').map((e) => {
+        const ev = e as (typeof s.events)[number];
+        return [
+          ev.sourceId,
+          ev.amount,
+          ev.status,
+          ev.eventDate.toISOString().slice(0, 10),
+        ];
+      }),
+    ).toEqual([
+      [late.id, 8000n, 'OVERDUE', day(-4)],
+      [loan.id, 70000n, 'EXPECTED', day(20)],
+    ]);
+  });
+});
