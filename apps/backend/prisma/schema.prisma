@@ -64,6 +64,33 @@ enum TransactionSource {
   SYSTEM
 }
 
+enum FinancialEventStatus {
+  EXPECTED
+  CONFIRMED
+  RECEIVED
+  PAID
+  DELAYED
+  CANCELLED
+  OVERDUE
+}
+
+enum IncomeFrequency {
+  ONE_TIME
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  IRREGULAR
+}
+
+enum ConfidenceLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -84,6 +111,8 @@ model User {
   journalEntries JournalEntry[]
   transactions   Transaction[]
   categories     TransactionCategory[]
+  incomeSources  IncomeSource[]
+  expectedIncome ExpectedIncome[]
 
   @@map("users")
 }
@@ -301,4 +330,63 @@ model TransactionCategory {
   @@unique([userId, name, type])
   @@index([userId, type])
   @@map("transaction_categories")
+}
+
+// ---------------------------------------------------------------------------
+// Income
+// ---------------------------------------------------------------------------
+
+/// Where income comes from (salary, freelance client, trading...).
+model IncomeSource {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  name      String
+  frequency IncomeFrequency
+
+  /// Typical amount per payment in minor units, if known.
+  expectedAmount BigInt? @map("expected_amount")
+  currency       String  @db.VarChar(3)
+
+  isActive Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user           User             @relation(fields: [userId], references: [id])
+  expectedIncome ExpectedIncome[]
+
+  @@index([userId, isActive])
+  @@map("income_sources")
+}
+
+/// Income the user expects but has not received. Kept separate from
+/// transactions: it never changes actual balances. On receipt, an income
+/// transaction is recorded and this record is marked RECEIVED.
+model ExpectedIncome {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  incomeSourceId String? @map("income_source_id") @db.Uuid
+
+  amount   BigInt
+  currency String @db.VarChar(3)
+
+  expectedDate DateTime  @map("expected_date") @db.Date
+  receivedAt   DateTime? @map("received_at") @db.Timestamptz(3)
+
+  confidence ConfidenceLevel      @default(MEDIUM)
+  status     FinancialEventStatus @default(EXPECTED)
+
+  notes String?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User          @relation(fields: [userId], references: [id])
+  incomeSource IncomeSource? @relation(fields: [incomeSourceId], references: [id])
+
+  @@index([userId, expectedDate])
+  @@index([userId, status])
+  @@map("expected_income")
 }
