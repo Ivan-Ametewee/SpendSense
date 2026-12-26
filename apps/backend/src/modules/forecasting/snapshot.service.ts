@@ -1,10 +1,34 @@
 import { Injectable } from '@nestjs/common';
+import type {
+  ConfidenceLevel,
+  FinancialEventStatus,
+  ForecastEventType,
+} from '../../generated/prisma/enums.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LedgerBalanceService } from '../accounting/application/services/ledger-balance.service.js';
+import {
+  OccurrenceGeneratorService,
+  today,
+} from '../commitments/occurrence-generator.service.js';
 import { FinancialOverviewService } from '../overview/financial-overview.service.js';
 import { LIQUID_ACCOUNT_TYPES } from '../overview/financial-summary.service.js';
+import { FORECAST_HORIZONS } from './domain/forecast-input.js';
 import { SNAPSHOT_CALCULATION_VERSION } from './domain/forecast-version.js';
+
+/** Snapshots cover the longest forecast horizon, so any forecast can use one. */
+export const SNAPSHOT_HORIZON_DAYS = Math.max(...FORECAST_HORIZONS);
+const DAY_MS = 86_400_000;
+
+type SnapshotEventData = {
+  eventType: ForecastEventType;
+  amount: bigint;
+  currency: string;
+  eventDate: Date;
+  status: FinancialEventStatus;
+  confidence: ConfidenceLevel | null;
+  sourceId: string;
+};
 
 /**
  * Builds financial snapshots (Phase 5.2): a frozen record of exactly the
@@ -16,14 +40,20 @@ export class SnapshotService {
     private readonly prisma: PrismaService,
     private readonly overview: FinancialOverviewService,
     private readonly ledgerBalances: LedgerBalanceService,
+    private readonly occurrences: OccurrenceGeneratorService,
   ) {}
 
   /** Creates the user's snapshot in one currency, as of `now`. */
   async create(userId: string, currency: string, now = new Date()) {
-    const [prefs, position, accounts] = await Promise.all([
+    await this.occurrences.generateForUser(userId);
+    const until = new Date(
+      today(now).getTime() + SNAPSHOT_HORIZON_DAYS * DAY_MS,
+    );
+    const [prefs, position, accounts, commitments] = await Promise.all([
       this.prisma.userPreference.findUnique({ where: { userId } }),
       this.overview.overview(userId, { now }),
       this.liquidAccounts(userId, currency, this.prisma),
+      this.commitmentEvents(userId, currency, until, this.prisma),
     ]);
     const figures = [position.primary, ...position.otherCurrencies].find(
       (f) => f.currency === currency,
@@ -42,8 +72,9 @@ export class SnapshotService {
         sourceVersion: 'unversioned',
         calculationVersion: SNAPSHOT_CALCULATION_VERSION,
         accounts: { create: accounts },
+        events: { create: commitments },
       },
-      include: { accounts: true },
+      include: { accounts: true, events: true },
     });
   }
 
@@ -71,6 +102,46 @@ export class SnapshotService {
       accountId: a.id,
       currency,
       balance: (a.ledgerAccount && balances.get(a.ledgerAccount.id)) ?? 0n,
+    }));
+  }
+
+  /**
+   * Unpaid bill occurrences due by `until`, overdue ones included (Task
+   * 5.2.3). Mandatory bills are COMMITMENT, optional ones EXPECTED_EXPENSE;
+   * paused, completed and cancelled commitments are left out.
+   */
+  private async commitmentEvents(
+    userId: string,
+    currency: string,
+    until: Date,
+    db: DbClient,
+  ): Promise<SnapshotEventData[]> {
+    const events = await db.scheduledEvent.findMany({
+      where: {
+        userId,
+        currency,
+        type: 'EXPENSE',
+        status: { notIn: ['PAID', 'CANCELLED'] },
+        dueDate: { lte: until },
+        commitment: { status: 'ACTIVE' },
+      },
+      select: {
+        id: true,
+        amount: true,
+        dueDate: true,
+        status: true,
+        commitment: { select: { isMandatory: true } },
+      },
+      orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
+    });
+    return events.map((e) => ({
+      eventType: e.commitment?.isMandatory ? 'COMMITMENT' : 'EXPECTED_EXPENSE',
+      amount: e.amount,
+      currency,
+      eventDate: e.dueDate,
+      status: e.status,
+      confidence: null,
+      sourceId: e.id,
     }));
   }
 }

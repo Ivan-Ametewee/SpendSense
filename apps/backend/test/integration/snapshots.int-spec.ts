@@ -112,3 +112,74 @@ describe('Snapshot account balances (Task 5.2.2)', () => {
     expect([s.accounts, s.totalLiquidAssets]).toEqual([[], 0n]);
   });
 });
+
+const ofType = (s: { events: { eventType: string }[] }, ...types: string[]) =>
+  s.events.filter((e) => types.includes(e.eventType));
+
+describe('Snapshot commitments (Task 5.2.3)', () => {
+  it('captures unpaid bills within 90 days, tracing each to its occurrence', async () => {
+    const { me, post, account } = await user();
+    const bank = await account('BANK', '900000');
+    const bill = (
+      name: string,
+      amount: string,
+      due: number,
+      extra: object = {},
+    ) =>
+      post('/api/v1/commitments', {
+        name,
+        amount,
+        currency: 'GHS',
+        frequency: 'ONE_TIME',
+        nextDueDate: day(due),
+        ...extra,
+      });
+    const rent = await bill('Rent', '150000', 3);
+    await bill('Concert', '9000', 4, { isMandatory: false });
+    await bill('Late', '7000', -2);
+    await bill('Far', '5000', 95);
+    const gym = await bill('Gym', '15000', 3);
+    await post(`/api/v1/commitments/${gym.id}/pause`, {});
+    const water = await bill('Water', '3000', 5);
+    const occurrences = (
+      await as(me, http().get('/api/v1/scheduled-events')).expect(200)
+    ).body.data as { id: string; commitmentId: string }[];
+    const occ = (c: { id: string }) =>
+      occurrences.find((e) => e.commitmentId === c.id)!.id;
+    await post(`/api/v1/scheduled-events/${occ(water)}/pay`, {
+      accountId: bank,
+    });
+
+    const s = await snapshots.create(me.id, 'GHS');
+    const events = ofType(
+      s,
+      'COMMITMENT',
+      'EXPECTED_EXPENSE',
+    ) as typeof s.events;
+    expect(
+      events.map((e) => [
+        e.eventType,
+        e.amount,
+        e.eventDate.toISOString().slice(0, 10),
+      ]),
+    ).toEqual([
+      ['COMMITMENT', 7000n, day(-2)],
+      ['COMMITMENT', 150000n, day(3)],
+      ['EXPECTED_EXPENSE', 9000n, day(4)],
+    ]);
+    expect(events[1].sourceId).toBe(occ(rent));
+  });
+
+  it('expands recurring bills across the horizon', async () => {
+    const { me, post } = await user();
+    await post('/api/v1/commitments', {
+      name: 'Data',
+      amount: '2000',
+      currency: 'GHS',
+      frequency: 'MONTHLY',
+      nextDueDate: day(10),
+    });
+    const s = await snapshots.create(me.id, 'GHS');
+    expect(ofType(s, 'COMMITMENT')).toHaveLength(3); // days 10, ~40, ~70; the 4th (98+) is beyond
+  });
+});
