@@ -166,12 +166,14 @@ export class FinancialSummaryService {
    * Upcoming commitment summary (Task 4.1.7): unpaid bill occurrences due
    * from today through `days` ahead, plus those already overdue, per
    * currency, and the next one due. Occurrences of paused commitments are
-   * left out; paid or cancelled ones never count.
+   * left out; paid or cancelled ones never count. `mandatoryOnly` keeps
+   * just the bills the user must pay.
    */
   async upcomingCommitments(
     userId: string,
     days = 30,
     now = new Date(),
+    options: { mandatoryOnly?: boolean } = {},
   ): Promise<UpcomingCommitments> {
     if (!Number.isInteger(days) || days < 1 || days > GENERATION_HORIZON_DAYS) {
       throw new RangeError(`days must be 1-${GENERATION_HORIZON_DAYS}`);
@@ -186,10 +188,14 @@ export class FinancialSummaryService {
         actualTransactionId: null,
         status: { in: ['EXPECTED', 'CONFIRMED', 'DELAYED', 'OVERDUE'] },
         dueDate: { lte: end },
-        OR: [
-          { commitmentId: null },
-          { commitment: { status: { not: 'PAUSED' } } },
-        ],
+        ...(options.mandatoryOnly
+          ? { commitment: { status: { not: 'PAUSED' }, isMandatory: true } }
+          : {
+              OR: [
+                { commitmentId: null },
+                { commitment: { status: { not: 'PAUSED' } } },
+              ],
+            }),
       },
       include: { commitment: { select: { name: true } } },
       orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
@@ -213,6 +219,38 @@ export class FinancialSummaryService {
           }
         : null,
     };
+  }
+
+  /** Balances of the user's other asset accounts (not liquid, not savings). */
+  otherAssetsBalance(userId: string, db: DbClient = this.prisma) {
+    return this.accountBalances(userId, ['OTHER'], db);
+  }
+
+  /**
+   * Outstanding money the user owes on debts due on or before `until`
+   * (including overdue ones), per currency.
+   */
+  async debtsDue(
+    userId: string,
+    until: Date,
+    db: DbClient = this.prisma,
+  ): Promise<CurrencyTotals> {
+    const debts = await db.debt.findMany({
+      where: {
+        userId,
+        type: 'MONEY_OWED',
+        status: { not: 'CANCELLED' },
+        dueDate: { lte: until },
+      },
+      select: { id: true, currency: true, principalAmount: true, status: true },
+    });
+    const balances = await debtBalances(db, debts);
+    return sumByCurrency(
+      debts.map((d) => ({
+        currency: d.currency,
+        amount: balances.get(d.id)?.outstanding ?? 0n,
+      })),
+    );
   }
 
   /** Sum of the ledger balances of the user's accounts of these types. */

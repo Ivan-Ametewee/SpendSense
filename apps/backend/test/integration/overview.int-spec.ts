@@ -471,3 +471,88 @@ describe('Upcoming commitment summary (Task 4.1.7)', () => {
     );
   });
 });
+
+describe('Financial overview service (Task 4.3.1)', () => {
+  it('assembles the position, counting each cedi once', async () => {
+    const { FinancialOverviewService } =
+      await import('../../src/modules/overview/financial-overview.service.js');
+    const overview = ctx.app.get(FinancialOverviewService);
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '250000');
+    const savings = await account(me, 'SAVINGS', '50000');
+    await account(me, 'OTHER', '10000');
+    // Mandatory rent due soon, optional concert due soon, a bill already paid.
+    const post = (path: string, body: object) =>
+      as(me, http().post(path))
+        .send(body)
+        .expect(201)
+        .then((r) => r.body.data);
+    await post('/api/v1/commitments', {
+      name: 'Rent',
+      amount: '60000',
+      currency: 'GHS',
+      frequency: 'ONE_TIME',
+      nextDueDate: day(5),
+    });
+    await post('/api/v1/commitments', {
+      name: 'Concert',
+      amount: '9000',
+      currency: 'GHS',
+      frequency: 'ONE_TIME',
+      nextDueDate: day(6),
+      isMandatory: false,
+    });
+    // An old loan due in 10 days (predates the books) and money lent.
+    await post('/api/v1/debts', {
+      name: 'Loan',
+      type: 'MONEY_OWED',
+      principalAmount: '20000',
+      currency: 'GHS',
+      dueDate: day(10),
+    });
+    await post('/api/v1/debts', {
+      name: 'Car',
+      type: 'MONEY_OWED',
+      principalAmount: '80000',
+      currency: 'GHS',
+      dueDate: day(200),
+    });
+    await post('/api/v1/debts', {
+      name: 'Kofi',
+      type: 'MONEY_LENT',
+      principalAmount: '15000',
+      currency: 'GHS',
+      accountId: bank,
+    });
+    // A savings transfer is neither income nor expense.
+    await post('/api/v1/transactions/transfers', {
+      sourceAccountId: bank,
+      destinationAccountId: savings,
+      amount: '5000',
+      currency: 'GHS',
+      transactionDate: new Date().toISOString(),
+    });
+    await ctx.prisma.userPreference.update({
+      where: { userId: me.id },
+      data: { safetyBuffer: 30000n },
+    });
+
+    const o = await overview.overview(me.id);
+    expect(o.primary).toEqual({
+      currency: 'GHS',
+      totalLiquidAssets: 230000n, // 250000 - 15000 lent - 5000 saved
+      totalSavings: 55000n,
+      totalLiabilities: 100000n,
+      moneyOwedToYou: 15000n,
+      netWorth: 210000n, // 230000 + 55000 + 10000 + 15000 - 100000
+      upcomingObligations: 80000n, // rent 60000 + loan due 20000 (not the concert)
+      availableFunds: 150000n,
+      safetyBuffer: 30000n,
+      income: 0n,
+      expenses: 0n,
+    });
+    expect(o.otherCurrencies).toEqual([]);
+    expect(o.basis.availableFunds).toBe('DERIVED');
+    expect(o.dataFreshness).toBe('CURRENT');
+  });
+});
