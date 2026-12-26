@@ -148,3 +148,74 @@ describe('GET /api/v1/savings-goals (Task 3.4.2)', () => {
     await as(me, http().get('/api/v1/savings-goals/not-a-uuid')).expect(404);
   }, 60_000);
 });
+
+describe('PATCH /api/v1/savings-goals/:id (Task 3.4.3)', () => {
+  const patch = (u: User, id: string, body: object) =>
+    as(u, http().patch(`/api/v1/savings-goals/${id}`)).send(body);
+
+  it('updates the name, target and deadline', async () => {
+    const me = await userWithProfile();
+    const g = (await createGoal(me, { targetDate: '2027-12-31' }).expect(201))
+      .body.data;
+    const res = await patch(me, g.id, {
+      name: 'Six months of expenses',
+      targetAmount: '3000000',
+      targetDate: '2028-06-30',
+    }).expect(200);
+    expect(res.body.data).toMatchObject({
+      id: g.id,
+      name: 'Six months of expenses',
+      targetAmount: '3000000',
+      targetDate: '2028-06-30',
+      currency: 'GHS',
+      status: 'ACTIVE',
+    });
+  });
+
+  it('removes the deadline with null, and leaves it when omitted', async () => {
+    const me = await userWithProfile();
+    const g = (await createGoal(me, { targetDate: '2027-12-31' }).expect(201))
+      .body.data;
+    expect(
+      (await patch(me, g.id, { name: 'X' }).expect(200)).body.data.targetDate,
+    ).toBe('2027-12-31');
+    expect(
+      (await patch(me, g.id, { targetDate: null }).expect(200)).body.data
+        .targetDate,
+    ).toBeNull();
+  });
+
+  it.each([
+    ['the currency', { currency: 'USD' }],
+    ['progress', { currentAmount: '5000' }],
+    ['the status', { status: 'ARCHIVED' }],
+    ['a zero target', { targetAmount: '0' }],
+    ['an impossible date', { targetDate: '2027-02-30' }],
+  ])('rejects %s (400)', async (_label, body) => {
+    const me = await userWithProfile();
+    const g = (await createGoal(me, {}).expect(201)).body.data;
+    await patch(me, g.id, body).expect(400);
+  });
+
+  it('refuses to edit an archived goal (409)', async () => {
+    const me = await userWithProfile();
+    const g = (await createGoal(me, {}).expect(201)).body.data;
+    await ctx.prisma.savingsGoal.update({
+      where: { id: g.id },
+      data: { status: 'ARCHIVED' },
+    });
+    const res = await patch(me, g.id, { name: 'X' }).expect(409);
+    expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
+  });
+
+  it("cannot edit another user's goal (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = (await createGoal(other, {}).expect(201)).body.data;
+    await patch(me, theirs.id, { name: 'Mine now' }).expect(404);
+    const now = await ctx.prisma.savingsGoal.findUniqueOrThrow({
+      where: { id: theirs.id },
+    });
+    expect(now.name).toBe('Emergency Fund');
+  });
+});

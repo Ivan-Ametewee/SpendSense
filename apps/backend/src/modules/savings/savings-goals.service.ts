@@ -7,6 +7,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { CreateSavingsGoalDto } from './dto/create-savings-goal.dto.js';
 import type { ListSavingsGoalsQuery } from './dto/list-savings-goals.query.js';
+import type { UpdateSavingsGoalDto } from './dto/update-savings-goal.dto.js';
 import {
   toSavingsGoalView,
   type SavingsGoalView,
@@ -80,6 +81,33 @@ export class SavingsGoalsService {
     return toSavingsGoalView(await this.owned(userId, goalId));
   }
 
+  /** Edits an active goal; archived goals are closed (409). */
+  async update(
+    userId: string,
+    goalId: string,
+    input: UpdateSavingsGoalDto,
+  ): Promise<SavingsGoalView> {
+    const current = await this.owned(userId, goalId);
+    const { count } = await this.prisma.savingsGoal.updateMany({
+      where: { id: current.id, userId, status: 'ACTIVE' },
+      data: {
+        name: input.name,
+        targetAmount:
+          input.targetAmount === undefined
+            ? undefined
+            : BigInt(input.targetAmount),
+        targetDate:
+          input.targetDate === undefined
+            ? undefined
+            : input.targetDate === null
+              ? null
+              : parseDateOnly(input.targetDate),
+      },
+    });
+    if (count !== 1) throw archived();
+    return this.get(userId, current.id);
+  }
+
   protected async owned(userId: string, goalId: string) {
     const goal = await this.prisma.savingsGoal.findFirst({
       where: { id: goalId, userId },
@@ -93,4 +121,12 @@ export class SavingsGoalsService {
     }
     return goal;
   }
+}
+
+export function archived() {
+  return new AppException(
+    ErrorCode.INVALID_FINANCIAL_STATE,
+    'This savings goal is archived.',
+    HttpStatus.CONFLICT,
+  );
 }
