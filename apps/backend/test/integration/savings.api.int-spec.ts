@@ -81,3 +81,70 @@ describe('POST /api/v1/savings-goals (Task 3.4.1)', () => {
     await createGoal(me, {}).expect(404);
   });
 });
+
+describe('GET /api/v1/savings-goals (Task 3.4.2)', () => {
+  const list = (u: User, q = '') =>
+    as(u, http().get(`/api/v1/savings-goals${q}`));
+  const names = (r: request.Response) =>
+    r.body.data.map((g: { name: string }) => g.name);
+
+  async function goals() {
+    const me = await userWithProfile();
+    const add = async (name: string, targetDate?: string) =>
+      (await createGoal(me, { name, targetDate }).expect(201)).body.data
+        .id as string;
+    const ids = {
+      laptop: await add('Laptop', '2027-06-30'),
+      rainy: await add('Rainy day'),
+      fees: await add('School fees', '2027-01-10'),
+      car: await add('Car'),
+      old: await add('Old phone', '2027-02-01'),
+    };
+    await ctx.prisma.savingsGoal.update({
+      where: { id: ids.old },
+      data: { status: 'ARCHIVED' },
+    });
+    return { me, ids };
+  }
+
+  it("lists the user's active goals, nearest deadline first", async () => {
+    const { me } = await goals();
+    await goals(); // another user
+    const res = await list(me).expect(200);
+    expect(names(res)).toEqual(['School fees', 'Laptop', 'Car', 'Rainy day']);
+    expect(res.body.data[0]).toMatchObject({
+      targetAmount: '2000000',
+      status: 'ACTIVE',
+    });
+  }, 60_000);
+
+  it('includes archived goals when asked', async () => {
+    const { me } = await goals();
+    expect(names(await list(me, '?includeArchived=true').expect(200))).toEqual([
+      'School fees',
+      'Old phone',
+      'Laptop',
+      'Car',
+      'Rainy day',
+    ]);
+    await list(me, '?includeArchived=yes').expect(400);
+  }, 60_000);
+
+  it("gets one goal, and hides other users' goals (404)", async () => {
+    const { me, ids } = await goals();
+    const other = await userWithProfile();
+    const res = await as(
+      me,
+      http().get(`/api/v1/savings-goals/${ids.fees}`),
+    ).expect(200);
+    expect(res.body.data).toMatchObject({
+      id: ids.fees,
+      name: 'School fees',
+      targetDate: '2027-01-10',
+    });
+    await as(other, http().get(`/api/v1/savings-goals/${ids.fees}`)).expect(
+      404,
+    );
+    await as(me, http().get('/api/v1/savings-goals/not-a-uuid')).expect(404);
+  }, 60_000);
+});
