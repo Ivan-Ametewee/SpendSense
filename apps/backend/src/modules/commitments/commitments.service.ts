@@ -13,6 +13,7 @@ import type { CommitmentStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { toCommitmentView, type CommitmentView } from './commitment.view.js';
 import type { CreateCommitmentDto } from './dto/create-commitment.dto.js';
+import { OccurrenceGeneratorService } from './occurrence-generator.service.js';
 import type { ListCommitmentsQuery } from './dto/list-commitments.query.js';
 import type { UpdateCommitmentDto } from './dto/update-commitment.dto.js';
 
@@ -22,29 +23,31 @@ import type { UpdateCommitmentDto } from './dto/update-commitment.dto.js';
  */
 @Injectable()
 export class CommitmentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly generator: OccurrenceGeneratorService,
+  ) {}
 
   async create(
     userId: string,
     input: CreateCommitmentDto,
   ): Promise<CommitmentView> {
     assertSupportedCurrency(input.currency);
+    let created;
     try {
-      return toCommitmentView(
-        await this.prisma.financialCommitment.create({
-          data: {
-            userId,
-            name: input.name,
-            description: input.description ?? null,
-            amount: BigInt(input.amount),
-            currency: input.currency,
-            frequency: input.frequency,
-            priority: input.priority,
-            isMandatory: input.isMandatory,
-            nextDueDate: parseDateOnly(input.nextDueDate),
-          },
-        }),
-      );
+      created = await this.prisma.financialCommitment.create({
+        data: {
+          userId,
+          name: input.name,
+          description: input.description ?? null,
+          amount: BigInt(input.amount),
+          currency: input.currency,
+          frequency: input.frequency,
+          priority: input.priority,
+          isMandatory: input.isMandatory,
+          nextDueDate: parseDateOnly(input.nextDueDate),
+        },
+      });
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -58,6 +61,8 @@ export class CommitmentsService {
       }
       throw error;
     }
+    await this.generator.generate(userId, created.id);
+    return toCommitmentView(created);
   }
 
   /** The user's commitments, next due first (nextDueDate, then id). */
@@ -131,8 +136,16 @@ export class CommitmentsService {
     return this.transition(userId, commitmentId, ['ACTIVE'], 'PAUSED');
   }
 
-  resume(userId: string, commitmentId: string) {
-    return this.transition(userId, commitmentId, ['PAUSED'], 'ACTIVE');
+  /** Reactivates the schedule and fills in its occurrences up to the horizon. */
+  async resume(userId: string, commitmentId: string) {
+    const view = await this.transition(
+      userId,
+      commitmentId,
+      ['PAUSED'],
+      'ACTIVE',
+    );
+    await this.generator.generate(userId, commitmentId);
+    return view;
   }
 
   /** Ends the commitment; occurrences not yet paid are cancelled. */

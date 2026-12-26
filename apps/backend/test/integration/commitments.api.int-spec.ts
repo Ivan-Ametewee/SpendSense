@@ -132,16 +132,13 @@ describe('POST /api/v1/commitments: recurring (Task 3.3.2)', () => {
     },
   );
 
-  it('does not generate occurrences or transactions on creation', async () => {
+  it('creates no transactions (balances change only on payment)', async () => {
     const me = await userWithProfile();
     await createCommitment(me, {
       name: 'Rent',
       amount: '120000',
       frequency: 'MONTHLY',
     }).expect(201);
-    expect(
-      await ctx.prisma.scheduledEvent.count({ where: { userId: me.id } }),
-    ).toBe(0);
     expect(
       await ctx.prisma.transaction.count({ where: { userId: me.id } }),
     ).toBe(0);
@@ -301,15 +298,8 @@ describe('PATCH /api/v1/commitments/:id (Task 3.3.4)', () => {
   it('does not change occurrences already generated', async () => {
     const me = await userWithProfile();
     const c = await rent(me);
-    const event = await ctx.prisma.scheduledEvent.create({
-      data: {
-        userId: me.id,
-        type: 'EXPENSE',
-        commitmentId: c.id,
-        amount: 120000n,
-        currency: 'GHS',
-        dueDate: new Date('2027-01-01'),
-      },
+    const event = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: c.id, dueDate: new Date('2027-01-01') },
     });
     await patch(me, c.id, {
       amount: '150000',
@@ -395,20 +385,15 @@ describe('Commitment pause, resume, complete and cancel (Task 3.3.5)', () => {
       const me = await userWithProfile();
       const c = await rent(me);
       const status = action === 'complete' ? 'COMPLETED' : 'CANCELLED';
-      const event = (dueDate: string, s: 'EXPECTED' | 'PAID') =>
-        ctx.prisma.scheduledEvent.create({
-          data: {
-            userId: me.id,
-            type: 'EXPENSE',
-            commitmentId: c.id,
-            amount: 120000n,
-            currency: 'GHS',
-            dueDate: new Date(dueDate),
-            status: s,
-          },
-        });
-      const paid = await event('2027-01-01', 'PAID');
-      const upcoming = await event('2027-02-01', 'EXPECTED');
+      const [paid, upcoming] = await ctx.prisma.scheduledEvent.findMany({
+        where: { commitmentId: c.id },
+        orderBy: { dueDate: 'asc' },
+        take: 2,
+      });
+      await ctx.prisma.scheduledEvent.update({
+        where: { id: paid.id },
+        data: { status: 'PAID' },
+      });
       const res = await act(me, c.id, action).expect(200);
       expect(res.body.data).toMatchObject({ id: c.id, status });
       await act(me, c.id, action).expect(200);
@@ -452,5 +437,219 @@ describe('Commitment pause, resume, complete and cancel (Task 3.3.5)', () => {
       where: { id: theirs.id },
     });
     expect(now.status).toBe('ACTIVE');
+  });
+});
+
+/** Today plus `n` days, as YYYY-MM-DD (UTC calendar day). */
+const day = (n: number) =>
+  new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 + n * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+describe('Commitment occurrence generation (Task 3.3.7)', () => {
+  const dueDates = async (commitmentId: string) =>
+    (
+      await ctx.prisma.scheduledEvent.findMany({
+        where: { commitmentId },
+        orderBy: { dueDate: 'asc' },
+      })
+    ).map((e) => e.dueDate.toISOString().slice(0, 10));
+  const events = (u: User, q = '') =>
+    as(u, http().get(`/api/v1/scheduled-events${q}`));
+
+  it('generates individual occurrences up to 90 days ahead', async () => {
+    const me = await userWithProfile();
+    const c = (
+      await createCommitment(me, {
+        name: 'Gym',
+        amount: '5000',
+        frequency: 'WEEKLY',
+        nextDueDate: day(1),
+      }).expect(201)
+    ).body.data;
+    expect(await dueDates(c.id)).toEqual(
+      Array.from({ length: 13 }, (_, k) => day(1 + 7 * k)),
+    );
+    const one = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: c.id },
+    });
+    expect(one).toMatchObject({
+      userId: me.id,
+      type: 'EXPENSE',
+      amount: 5000n,
+      currency: 'GHS',
+      status: 'EXPECTED',
+      actualTransactionId: null,
+    });
+  });
+
+  it('a one-time commitment has a single occurrence', async () => {
+    const me = await userWithProfile();
+    const c = (
+      await createCommitment(me, {
+        name: 'Fees',
+        amount: '350000',
+        frequency: 'ONE_TIME',
+        nextDueDate: day(10),
+      }).expect(201)
+    ).body.data;
+    expect(await dueDates(c.id)).toEqual([day(10)]);
+  });
+
+  it('fills in at most 90 days of past occurrences', async () => {
+    const me = await userWithProfile();
+    const c = (
+      await createCommitment(me, {
+        name: 'Transport',
+        amount: '1000',
+        frequency: 'DAILY',
+        nextDueDate: day(-200),
+      }).expect(201)
+    ).body.data;
+    const dates = await dueDates(c.id);
+    expect([dates[0], dates.at(-1), dates.length]).toEqual([
+      day(-90),
+      day(90),
+      181,
+    ]);
+  });
+
+  it('retrying generation does not create duplicates, even concurrently', async () => {
+    const me = await userWithProfile();
+    const c = (
+      await createCommitment(me, {
+        name: 'Rent',
+        amount: '120000',
+        frequency: 'MONTHLY',
+        nextDueDate: day(3),
+      }).expect(201)
+    ).body.data;
+    const before = await dueDates(c.id);
+    await events(me).expect(200);
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => events(me)),
+    );
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(await dueDates(c.id)).toEqual(before);
+  });
+
+  it('editing the schedule keeps existing occurrences and only extends it', async () => {
+    const me = await userWithProfile();
+    const c = (
+      await createCommitment(me, {
+        name: 'Gym',
+        amount: '5000',
+        frequency: 'WEEKLY',
+        nextDueDate: day(1),
+      }).expect(201)
+    ).body.data;
+    const before = await dueDates(c.id);
+    await as(me, http().patch(`/api/v1/commitments/${c.id}`))
+      .send({ nextDueDate: day(3), amount: '6000' })
+      .expect(200);
+    await events(me).expect(200);
+    // Old dates (ending day 85) are kept; the new schedule adds day 87.
+    expect(await dueDates(c.id)).toEqual([...before, day(87)]);
+    const added = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: c.id, dueDate: new Date(day(87)) },
+    });
+    expect(added.amount).toBe(6000n);
+  });
+
+  it('paused commitments generate nothing; resuming fills the schedule', async () => {
+    const me = await userWithProfile();
+    const c = (
+      await createCommitment(me, {
+        name: 'Data',
+        amount: '2000',
+        frequency: 'MONTHLY',
+        nextDueDate: day(1),
+      }).expect(201)
+    ).body.data;
+    await ctx.prisma.scheduledEvent.deleteMany({
+      where: { commitmentId: c.id },
+    });
+    await as(me, http().post(`/api/v1/commitments/${c.id}/pause`))
+      .send({})
+      .expect(200);
+    await events(me).expect(200);
+    expect(await dueDates(c.id)).toEqual([]);
+    await as(me, http().post(`/api/v1/commitments/${c.id}/resume`))
+      .send({})
+      .expect(200);
+    expect((await dueDates(c.id))[0]).toBe(day(1));
+  });
+});
+
+describe('GET /api/v1/scheduled-events (Task 3.3.7, spec 12.1-12.2)', () => {
+  it("lists the user's occurrences soonest first, with filters", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    await createCommitment(other, {
+      name: 'Theirs',
+      amount: '1',
+      frequency: 'ONE_TIME',
+      nextDueDate: day(2),
+    }).expect(201);
+    await createCommitment(me, {
+      name: 'Fees',
+      amount: '350000',
+      frequency: 'ONE_TIME',
+      nextDueDate: day(20),
+    }).expect(201);
+    await createCommitment(me, {
+      name: 'Rent',
+      amount: '120000',
+      frequency: 'ONE_TIME',
+      nextDueDate: day(5),
+    }).expect(201);
+    const res = await as(me, http().get('/api/v1/scheduled-events')).expect(
+      200,
+    );
+    expect(
+      res.body.data.map((e: { name: string; dueDate: string }) => [
+        e.name,
+        e.dueDate,
+      ]),
+    ).toEqual([
+      ['Rent', day(5)],
+      ['Fees', day(20)],
+    ]);
+    expect(res.body.data[0]).toMatchObject({
+      type: 'EXPENSE',
+      amount: '120000',
+      currency: 'GHS',
+      status: 'EXPECTED',
+      actualTransactionId: null,
+      expectedIncomeId: null,
+    });
+    const ranged = await as(
+      me,
+      http().get(
+        `/api/v1/scheduled-events?startDate=${day(6)}&endDate=${day(30)}&status=EXPECTED`,
+      ),
+    ).expect(200);
+    expect(ranged.body.data.map((e: { name: string }) => e.name)).toEqual([
+      'Fees',
+    ]);
+
+    const one = await as(
+      me,
+      http().get(`/api/v1/scheduled-events/${res.body.data[0].id}`),
+    ).expect(200);
+    expect(one.body.data).toEqual(res.body.data[0]);
+    await as(
+      other,
+      http().get(`/api/v1/scheduled-events/${res.body.data[0].id}`),
+    ).expect(404);
+  }, 60_000);
+
+  it.each([
+    '?startDate=2027-02-01&endDate=2027-01-01',
+    '?status=LATE',
+    '?endDate=2027-02-30',
+  ])('rejects %s (400)', async (q) => {
+    const me = await userWithProfile();
+    await as(me, http().get(`/api/v1/scheduled-events${q}`)).expect(400);
   });
 });
