@@ -209,24 +209,25 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  preference      UserPreference?
-  accounts        Account[]
-  ledgerAccounts  LedgerAccount[]
-  journalEntries  JournalEntry[]
-  transactions    Transaction[]
-  categories      TransactionCategory[]
-  incomeSources   IncomeSource[]
-  expectedIncome  ExpectedIncome[]
-  commitments     FinancialCommitment[]
-  scheduledEvents ScheduledEvent[]
-  savingsGoals    SavingsGoal[]
-  debts           Debt[]
-  scenarios       Scenario[]
-  snapshots       FinancialSnapshot[]
-  forecasts       Forecast[]
-  conversations   Conversation[]
-  notifications   Notification[]
-  auditLogs       AuditLog[]
+  preference         UserPreference?
+  accounts           Account[]
+  ledgerAccounts     LedgerAccount[]
+  journalEntries     JournalEntry[]
+  transactions       Transaction[]
+  categories         TransactionCategory[]
+  incomeSources      IncomeSource[]
+  expectedIncome     ExpectedIncome[]
+  commitments        FinancialCommitment[]
+  scheduledEvents    ScheduledEvent[]
+  savingsGoals       SavingsGoal[]
+  debts              Debt[]
+  scenarios          Scenario[]
+  snapshots          FinancialSnapshot[]
+  forecasts          Forecast[]
+  conversations      Conversation[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  idempotencyRecords IdempotencyRecord[]
 
   @@map("users")
 }
@@ -1020,4 +1021,36 @@ model AuditLog {
   @@index([userId, createdAt])
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Idempotency
+// ---------------------------------------------------------------------------
+
+/// Tracks `Idempotency-Key` usage so retried writes are not duplicated.
+/// Same key + same requestHash = replay the stored response; same key +
+/// different requestHash = IDEMPOTENCY_KEY_REUSED. `completedAt` is null
+/// while the original request is still in progress.
+model IdempotencyRecord {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  key         String
+  /// The operation the key was used for, e.g. "transactions.create".
+  operation   String
+  /// SHA-256 of the canonical request payload.
+  requestHash String @map("request_hash")
+
+  responseStatus Int?    @map("response_status")
+  responseBody   Json?   @map("response_body")
+  resourceId     String? @map("resource_id") @db.Uuid
+
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, key])
+  @@index([createdAt])
+  @@map("idempotency_records")
 }
