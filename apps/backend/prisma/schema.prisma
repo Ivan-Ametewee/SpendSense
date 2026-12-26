@@ -151,6 +151,14 @@ enum ForecastEventType {
   SAVINGS_CONTRIBUTION
 }
 
+enum ForecastStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  STALE
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -179,6 +187,7 @@ model User {
   debts           Debt[]
   scenarios       Scenario[]
   snapshots       FinancialSnapshot[]
+  forecasts       Forecast[]
 
   @@map("users")
 }
@@ -756,6 +765,7 @@ model FinancialSnapshot {
   accounts  SnapshotAccount[]
   events    SnapshotEvent[]
   scenarios Scenario[]
+  forecasts Forecast[]
 
   @@index([userId, snapshotDate])
   @@map("financial_snapshots")
@@ -801,4 +811,45 @@ model SnapshotEvent {
 
   @@index([snapshotId, eventDate])
   @@map("snapshot_events")
+}
+
+// ---------------------------------------------------------------------------
+// Forecasts
+// ---------------------------------------------------------------------------
+
+/// A cash-flow projection calculated from a snapshot.
+model Forecast {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  snapshotId String @map("snapshot_id") @db.Uuid
+
+  /// Increments when the user's forecast is regenerated.
+  version       Int    @default(1)
+  /// Version of the forecasting engine that produced it.
+  engineVersion String @map("engine_version")
+
+  currency String @db.VarChar(3)
+
+  horizonDays Int @map("horizon_days")
+
+  status ForecastStatus @default(PENDING)
+
+  startingBalance        BigInt @map("starting_balance")
+  lowestProjectedBalance BigInt @map("lowest_projected_balance")
+
+  shortfallRisk Boolean @default(false) @map("shortfall_risk")
+
+  /// When generation finished.
+  calculatedAt DateTime? @map("calculated_at") @db.Timestamptz(3)
+  staleAt      DateTime? @map("stale_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User              @relation(fields: [userId], references: [id])
+  snapshot FinancialSnapshot @relation(fields: [snapshotId], references: [id])
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([snapshotId])
+  @@map("forecasts")
 }
