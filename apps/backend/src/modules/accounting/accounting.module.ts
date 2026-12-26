@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ChartOfAccountsService } from './application/services/chart-of-accounts.service.js';
+import { JournalService } from './application/services/journal.service.js';
 import { LedgerAccountsService } from './application/services/ledger-accounts.service.js';
 import { LedgerAccountsController } from './presentation/controllers/ledger-accounts.controller.js';
 
@@ -10,7 +11,7 @@ import { LedgerAccountsController } from './presentation/controllers/ledger-acco
  */
 @Module({
   controllers: [LedgerAccountsController],
-  providers: [ChartOfAccountsService, LedgerAccountsService],
-  exports: [ChartOfAccountsService],
+  providers: [ChartOfAccountsService, LedgerAccountsService, JournalService],
+  exports: [ChartOfAccountsService, JournalService],
 })
 export class AccountingModule {}

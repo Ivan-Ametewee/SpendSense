@@ -119,3 +119,49 @@ export function createSnapshot(tx: Tx, userId: string) {
     },
   });
 }
+
+/**
+ * A user with the default chart of accounts, one cash account with its own
+ * ledger account (1000-001) and a draft business transaction to post.
+ */
+export async function setupLedger(tx: Tx) {
+  const { DEFAULT_CHART_OF_ACCOUNTS } =
+    await import('../../src/modules/accounting/domain/chart-of-accounts.js');
+  const user = await createUser(tx);
+  await tx.ledgerAccount.createMany({
+    data: DEFAULT_CHART_OF_ACCOUNTS.map((a) => ({
+      ...a,
+      userId: user.id,
+      currency: 'GHS',
+      isSystem: true,
+    })),
+  });
+  const account = await createAccount(tx, user.id);
+  const cash = await tx.ledgerAccount.create({
+    data: {
+      userId: user.id,
+      code: '1000-001',
+      name: 'Cash',
+      accountType: 'ASSET',
+      normalBalance: 'DEBIT',
+      currency: 'GHS',
+      financialAccountId: account.id,
+    },
+  });
+  const byCode = async (code: string) =>
+    tx.ledgerAccount.findUniqueOrThrow({
+      where: { userId_code: { userId: user.id, code } },
+    });
+  const transaction = await createTransaction(tx, user.id, {
+    accountId: account.id,
+  });
+  return {
+    user,
+    account,
+    cash,
+    income: await byCode('4000'),
+    expenses: await byCode('5000'),
+    equity: await byCode('3000'),
+    transaction,
+  };
+}
