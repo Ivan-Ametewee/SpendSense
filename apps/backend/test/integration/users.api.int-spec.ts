@@ -75,6 +75,10 @@ describe('POST /api/v1/users/me', () => {
       where: { userId: me.id },
     });
     expect(pref).toMatchObject({ defaultCurrency: 'GHS' });
+    const chart = await ctx.prisma.ledgerAccount.count({
+      where: { userId: me.id, isSystem: true },
+    });
+    expect(chart).toBe(10);
   });
 
   it('prevents duplicate profiles (409 DUPLICATE_OPERATION)', async () => {

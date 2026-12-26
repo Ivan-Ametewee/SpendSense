@@ -3,6 +3,7 @@ import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { ChartOfAccountsService } from '../accounting/application/services/chart-of-accounts.service.js';
 import type { SupabaseIdentity } from '../auth/supabase-jwt.verifier.js';
 import type { CreateProfileDto } from './dto/create-profile.dto.js';
 import type { UpdateProfileDto } from './dto/update-profile.dto.js';
@@ -25,7 +26,10 @@ const PROFILE_FIELDS = {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly chartOfAccounts: ChartOfAccountsService,
+  ) {}
 
   /** The profile of `userId` — always the authenticated user's own id. */
   async getProfile(userId: string): Promise<UserProfile> {
@@ -63,7 +67,8 @@ export class UsersService {
   }
 
   /**
-   * Creates the caller's profile (and default preferences) on first use.
+   * Creates the caller's profile, default preferences and chart of accounts
+   * on first use, in one transaction.
    * The primary key makes this safe against concurrent duplicate requests.
    */
   async createProfile(
@@ -78,15 +83,25 @@ export class UsersService {
       );
     }
     try {
-      return await this.prisma.user.create({
-        data: {
-          id: identity.id,
-          email: identity.email,
-          fullName: input.fullName ?? null,
-          avatarUrl: input.avatarUrl ?? null,
-          preference: { create: {} },
-        },
-        select: PROFILE_FIELDS,
+      const email = identity.email;
+      return await this.prisma.$transaction(async (tx) => {
+        const profile = await tx.user.create({
+          data: {
+            id: identity.id,
+            email,
+            fullName: input.fullName ?? null,
+            avatarUrl: input.avatarUrl ?? null,
+            preference: { create: {} },
+          },
+          select: { ...PROFILE_FIELDS, preference: true },
+        });
+        await this.chartOfAccounts.initialize(
+          profile.id,
+          profile.preference!.defaultCurrency,
+          tx,
+        );
+        const { preference: _preference, ...rest } = profile;
+        return rest;
       });
     } catch (error) {
       if (

@@ -36,10 +36,15 @@ export async function createApiApp() {
       return { id, email, token: await auth.sign(id, { email }) };
     },
     async close() {
-      await prisma.user.deleteMany({
-        where: { id: { in: [...createdUserIds] } },
-      });
+      await deleteTestUsers(prisma, [...createdUserIds]);
       await app.close();
     },
   };
+}
+
+/** Deletes test users and the system records created with their profile. */
+export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
+  if (ids.length === 0) return;
+  await prisma.ledgerAccount.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.user.deleteMany({ where: { id: { in: ids } } });
 }
