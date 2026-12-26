@@ -8,7 +8,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check.** Every task is committed on `main` and pushed, with all checks green at the last full run: 265 unit, 18 e2e and 503 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, and Phase 4.1 (summary calculations).** Every task is committed on `main` and pushed, with all checks green at the last full run: 272 unit, 18 e2e and 521 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -26,7 +26,7 @@ Nothing is left on a branch.
 **☕ Where to start (10 minutes):**
 1. Skim the Decisions below. Most worth a look: debt accounting (debts that predate the books), CUSTOM frequency, the commitment anchor, and goals not linked to accounts.
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Next up: Phase 4, the financial overview. Read the debt accounting decision first: it affects how income and expense totals are computed.
+3. Next up: Phase 4.2 (spending analysis), then 4.3 (`GET /financial-overview`).
 
 **Phase 2 test coverage map (2.6.x):**
 
@@ -75,7 +75,14 @@ Nothing is left on a branch.
 | 3.5.2 Debt listing | ✅ | 343be01 | + GET by id |
 | 3.5.3 Debt updates | ✅ | 7d69d32 | |
 | 3.5.4 Debt repayments | ✅ | d495840 | + migration (interest/fee split) |
-| 3.5.5 Outstanding calculation | ✅ | (this commit) | derived; reversal reopens |
+| 3.5.5 Outstanding calculation | ✅ | 1cf9d27 | derived; reversal reopens |
+| 4.1.1 Liquid balance | ✅ | 5460fa7 | |
+| 4.1.2 Total income | ✅ | 84aea16 | from ledger 4000 |
+| 4.1.3 Total expenses | ✅ | 94c438d | from ledger 5000 |
+| 4.1.4 Net cash flow | ✅ | 51dd3e7 | income − expenses |
+| 4.1.5 Savings balance | ✅ | dc4aa0d | |
+| 4.1.6 Debt summary | ✅ | 88fd313 | |
+| 4.1.7 Upcoming commitments | ✅ | 775750e | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -155,6 +162,13 @@ Nothing is left on a branch.
   - **A payment** is split into principal (settles the debt) and optional `interestAmount` / `feeAmount`, which are expense (owed, 5000) or income (lent, 4000). Debt postings are ADJUSTMENT transactions. **Phase 4's income/expense totals should therefore come from the 4000/5000 ledger lines, not from transaction types**, or loan interest will be missed.
   - **Outstanding and status are derived** from payments whose transaction is still POSTED. Reversing a payment reopens a settled debt. Principal above the outstanding amount is refused (422); there's no over-payment correction workflow yet. The debt row is locked, so concurrent payments can't over-pay. The stored columns are only a cache.
   - **Not built:** cancelling a debt (status CANCELLED exists, but no task asks for it).
+- **Financial summary (4.1)** is `FinancialSummaryService` in a new overview module, with no endpoint until 4.3. **Every figure is kept per currency; nothing is ever converted or added across currencies.**
+  - Liquid balance = CASH + BANK + MOBILE_MONEY account balances. Deactivated accounts still count, because hiding an account doesn't make the money disappear.
+  - Savings balance = SAVINGS account balances only. Goal progress isn't added, since contributions are transfers into those same accounts.
+  - **Income and expenses come from the 4000/5000 ledger lines** of posted entries dated in the period. So loan interest counts, principal and transfers don't, and reversals cancel out.
+  - **Net cash flow = income − expenses.** Saving, borrowing and repaying principal aren't cash flow.
+  - Periods are half-open UTC ranges, so a boundary instant is counted exactly once. **UTC, not the user's timezone:** the preference exists, but nothing uses it yet. Worth revisiting when the app has real Ghana users (GMT = UTC, so no difference today).
+  - Upcoming commitments = unpaid bill occurrences due within N days (default 30) plus overdue ones, excluding paused commitments.
 
 ## Task log
 
