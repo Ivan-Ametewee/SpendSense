@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   forecastDays,
   forecastInputFromSnapshot,
+  lowestBalance,
   openingBalance,
   projectBalances,
   selectExpenses,
@@ -223,5 +224,31 @@ describe('projectBalances (5.3.5)', () => {
     expect(
       points.every((p) => p.projectedBalance === 5n && p.events.length === 0),
     ).toBe(true);
+  });
+});
+
+const pointsOf = (...balances: bigint[]) =>
+  balances.map((b, i) => ({
+    date: new Date(D('2027-01-01').getTime() + i * 86_400_000),
+    projectedInflow: 0n,
+    projectedOutflow: 0n,
+    projectedBalance: b,
+    events: [],
+  }));
+
+describe('lowestBalance (5.3.6)', () => {
+  it('finds the lowest balance and the first day it occurs', () => {
+    expect(lowestBalance(pointsOf(500n, 120n, 300n, 120n))).toEqual({
+      balance: 120n,
+      date: D('2027-01-02'),
+    });
+  });
+
+  it('can be negative', () => {
+    expect(lowestBalance(pointsOf(10n, -40n)).balance).toBe(-40n);
+  });
+
+  it('needs at least one day', () => {
+    expect(() => lowestBalance([])).toThrow(RangeError);
   });
 });

@@ -210,3 +210,18 @@ export function projectBalances(
     };
   });
 }
+
+/**
+ * The lowest projected balance and the first day it occurs (Task 5.3.6).
+ */
+export function lowestBalance(points: readonly ForecastPointResult[]): {
+  balance: bigint;
+  date: Date;
+} {
+  if (points.length === 0) throw new RangeError('No projected days');
+  let lowest = points[0];
+  for (const p of points) {
+    if (p.projectedBalance < lowest.projectedBalance) lowest = p;
+  }
+  return { balance: lowest.projectedBalance, date: lowest.date };
+}
