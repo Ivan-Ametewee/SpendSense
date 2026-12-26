@@ -1,15 +1,274 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { AppException } from '../../common/exceptions/app.exception.js';
+import { ErrorCode } from '../../common/exceptions/error-codes.js';
+import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { JournalService } from '../accounting/application/services/journal.service.js';
+import {
+  JournalService,
+  toAppException,
+} from '../accounting/application/services/journal.service.js';
+import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
+import type { RawJournalLine } from '../accounting/domain/services/journal-lines.js';
+import {
+  expenseLines,
+  incomeLines,
+  transferLines,
+} from './domain/journal-mapping.js';
+import type {
+  CreateTransactionDto,
+  CreateTransferDto,
+} from './dto/create-transaction.dto.js';
+import { toTransactionView, type TransactionView } from './transaction.view.js';
+
+export interface TransferView {
+  transferGroupId: string;
+  transactionId: string;
+  sourceAccountId: string;
+  destinationAccountId: string;
+  amount: string;
+  currency: string;
+  status: string;
+  transactionDate: Date;
+}
 
 /**
  * Application-facing financial activity. Every write goes through the
  * accounting module's JournalService so the ledger stays the source of truth.
+ * A transaction and its posted journal entry are committed together.
  */
 @Injectable()
 export class TransactionsService {
   constructor(
-    readonly prisma: PrismaService,
+    private readonly prisma: PrismaService,
     readonly journal: JournalService,
   ) {}
+
+  /** Records income or an expense and posts it (api-specification.md §8.1). */
+  async create(
+    userId: string,
+    input: CreateTransactionDto,
+  ): Promise<TransactionView> {
+    const amount = BigInt(input.amount);
+    const created = await this.prisma.$transaction(async (tx) => {
+      const account = await this.usableAccount(
+        tx,
+        userId,
+        input.accountId,
+        input.currency,
+        'accountId',
+      );
+      if (input.categoryId) {
+        await this.assertCategory(tx, userId, input.categoryId, input.type);
+      }
+      const counterCode =
+        input.type === 'INCOME'
+          ? SystemAccountCode.INCOME
+          : SystemAccountCode.EXPENSES;
+      const counter = await this.systemLedger(
+        tx,
+        userId,
+        counterCode,
+        input.currency,
+      );
+      const posting = {
+        amount,
+        currency: input.currency,
+        accountLedgerId: account.ledgerId,
+      };
+      const lines =
+        input.type === 'INCOME'
+          ? incomeLines({ ...posting, incomeLedgerId: counter })
+          : expenseLines({ ...posting, expenseLedgerId: counter });
+
+      const transaction = await tx.transaction.create({
+        data: {
+          userId,
+          accountId: account.id,
+          categoryId: input.categoryId ?? null,
+          type: input.type,
+          status: 'POSTED',
+          source: input.source ?? 'MANUAL',
+          amount,
+          currency: input.currency,
+          description: input.description ?? null,
+          transactionDate: new Date(input.transactionDate),
+        },
+      });
+      await this.postEntry(tx, userId, transaction.id, lines, input);
+      return transaction;
+    });
+    return toTransactionView(created);
+  }
+
+  /** Moves money between two of the user's accounts (api-specification.md §8.6). */
+  async createTransfer(
+    userId: string,
+    input: CreateTransferDto,
+  ): Promise<TransferView> {
+    const amount = BigInt(input.amount);
+    const created = await this.prisma.$transaction(async (tx) => {
+      const source = await this.usableAccount(
+        tx,
+        userId,
+        input.sourceAccountId,
+        input.currency,
+        'sourceAccountId',
+      );
+      const destination = await this.usableAccount(
+        tx,
+        userId,
+        input.destinationAccountId,
+        input.currency,
+        'destinationAccountId',
+      );
+      let lines: RawJournalLine[];
+      try {
+        lines = transferLines({
+          amount,
+          currency: input.currency,
+          sourceLedgerId: source.ledgerId,
+          destinationLedgerId: destination.ledgerId,
+        });
+      } catch (error) {
+        throw toAppException(error);
+      }
+      const transaction = await tx.transaction.create({
+        data: {
+          userId,
+          accountId: source.id,
+          destinationAccountId: destination.id,
+          type: 'TRANSFER',
+          status: 'POSTED',
+          source: 'MANUAL',
+          amount,
+          currency: input.currency,
+          description: input.description ?? null,
+          transactionDate: new Date(input.transactionDate),
+          transferGroupId: crypto.randomUUID(),
+        },
+      });
+      await this.postEntry(tx, userId, transaction.id, lines, input);
+      return transaction;
+    });
+    return {
+      transferGroupId: created.transferGroupId!,
+      transactionId: created.id,
+      sourceAccountId: created.accountId,
+      destinationAccountId: created.destinationAccountId!,
+      amount: created.amount.toString(),
+      currency: created.currency,
+      status: created.status,
+      transactionDate: created.transactionDate,
+    };
+  }
+
+  private async postEntry(
+    tx: DbClient,
+    userId: string,
+    transactionId: string,
+    lines: RawJournalLine[],
+    input: { currency: string; description?: string; transactionDate: string },
+  ) {
+    const draft = await this.journal.createDraft(
+      userId,
+      transactionId,
+      {
+        description: input.description ?? null,
+        entryDate: new Date(input.transactionDate),
+        currency: input.currency,
+        lines,
+      },
+      tx,
+    );
+    await this.journal.post(userId, draft.id, tx);
+  }
+
+  /** The user's account, active, in the given currency, with its ledger id. */
+  private async usableAccount(
+    tx: DbClient,
+    userId: string,
+    accountId: string,
+    currency: string,
+    field: string,
+  ) {
+    const account = await tx.account.findFirst({
+      where: { id: accountId, userId },
+      include: { ledgerAccount: { select: { id: true } } },
+    });
+    if (!account || !account.ledgerAccount) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that account.',
+        HttpStatus.NOT_FOUND,
+        [{ field, message: 'Unknown account.' }],
+      );
+    }
+    if (!account.isActive) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_INACTIVE,
+        `${account.name} is inactive. Reactivate it to record money there.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        [{ field, message: 'Account is inactive.' }],
+      );
+    }
+    if (account.currency !== currency) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_CURRENCY_MISMATCH,
+        `${account.name} holds ${account.currency}, not ${currency}.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        [{ field: 'currency', message: `Use ${account.currency}.` }],
+      );
+    }
+    return { id: account.id, ledgerId: account.ledgerAccount.id };
+  }
+
+  private async assertCategory(
+    tx: DbClient,
+    userId: string,
+    categoryId: string,
+    type: 'INCOME' | 'EXPENSE',
+  ) {
+    const category = await tx.transactionCategory.findFirst({
+      where: { id: categoryId, userId },
+      select: { type: true, isActive: true },
+    });
+    if (!category) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that category.',
+        HttpStatus.NOT_FOUND,
+        [{ field: 'categoryId', message: 'Unknown category.' }],
+      );
+    }
+    if (category.type !== type || !category.isActive) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        category.isActive
+          ? `That is not an ${type.toLowerCase()} category.`
+          : 'That category is no longer in use.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        [{ field: 'categoryId', message: 'Choose a matching category.' }],
+      );
+    }
+  }
+
+  private async systemLedger(
+    tx: DbClient,
+    userId: string,
+    code: string,
+    currency: string,
+  ) {
+    const ledger = await tx.ledgerAccount.findFirst({
+      where: { userId, code, currency },
+      select: { id: true },
+    });
+    if (!ledger) {
+      throw new AppException(
+        ErrorCode.ACCOUNTING_VALIDATION_FAILED,
+        'Your chart of accounts is incomplete.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    return ledger.id;
+  }
 }

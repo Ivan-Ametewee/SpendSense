@@ -44,7 +44,7 @@ export async function createApiApp() {
 
 /**
  * Deletes test users and everything they own that API tests create
- * (ledger, accounts, transactions). Posted journals are immutable, so the
+ * (ledger, accounts, transactions, categories). Posted journals are immutable, so the
  * transaction sets the maintenance purge flag.
  */
 export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
@@ -57,6 +57,7 @@ export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
     await tx.journalLine.deleteMany({ where: { journalEntry: { userId } } });
     await tx.journalEntry.deleteMany({ where: { userId } });
     await tx.transaction.deleteMany({ where: { userId } });
+    await tx.transactionCategory.deleteMany({ where: { userId } });
     await tx.ledgerAccount.deleteMany({ where: { userId } });
     await tx.account.deleteMany({ where: { userId } });
     await tx.user.deleteMany({ where: { id: userId } });

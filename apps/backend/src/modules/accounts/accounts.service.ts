@@ -18,6 +18,7 @@ import {
   toPage,
 } from '../../common/http/pagination.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
+import { toTransactionView } from '../transactions/transaction.view.js';
 
 export interface AccountView {
   id: string;
@@ -27,21 +28,6 @@ export interface AccountView {
   /** Minor units, serialized as a string. */
   openingBalance: string;
   isActive: boolean;
-}
-
-export interface AccountTransactionView {
-  id: string;
-  type: string;
-  status: string;
-  source: string;
-  /** Minor units, serialized as a string. */
-  amount: string;
-  currency: string;
-  description: string | null;
-  categoryId: string | null;
-  transferGroupId: string | null;
-  transactionDate: Date;
-  createdAt: Date;
 }
 
 export interface AccountWithBalanceView extends AccountView {
@@ -209,13 +195,20 @@ export class AccountsService {
     const rows = await this.prisma.transaction.findMany({
       where: {
         userId,
-        accountId,
-        ...(after && {
-          OR: [
-            { transactionDate: { [cmp]: after.at } },
-            { transactionDate: after.at, id: { [cmp]: after.id } },
-          ],
-        }),
+        AND: [
+          // Outgoing activity, plus transfers received from other accounts.
+          { OR: [{ accountId }, { destinationAccountId: accountId }] },
+          ...(after
+            ? [
+                {
+                  OR: [
+                    { transactionDate: { [cmp]: after.at } },
+                    { transactionDate: after.at, id: { [cmp]: after.id } },
+                  ],
+                },
+              ]
+            : []),
+        ],
       },
       orderBy: [{ transactionDate: dir }, { id: dir }],
       take: limit + 1,
@@ -288,24 +281,6 @@ function assertSupportedCurrency(currency: string) {
       [{ field: 'currency', message: 'Supported currencies: GHS.' }],
     );
   }
-}
-
-function toTransactionView(
-  t: Prisma.TransactionGetPayload<object>,
-): AccountTransactionView {
-  return {
-    id: t.id,
-    type: t.type,
-    status: t.status,
-    source: t.source,
-    amount: t.amount.toString(),
-    currency: t.currency,
-    description: t.description,
-    categoryId: t.categoryId,
-    transferGroupId: t.transferGroupId,
-    transactionDate: t.transactionDate,
-    createdAt: t.createdAt,
-  };
 }
 
 export function toView(a: AccountRow): AccountView {

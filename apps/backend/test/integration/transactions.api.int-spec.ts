@@ -1,0 +1,287 @@
+import request from 'supertest';
+import { createApiApp } from './api-app.js';
+
+let ctx: Awaited<ReturnType<typeof createApiApp>>;
+beforeAll(async () => {
+  ctx = await createApiApp();
+});
+afterAll(() => ctx.close());
+
+const http = () => request(ctx.app.getHttpServer());
+type User = Awaited<ReturnType<typeof ctx.newUser>>;
+const as = (u: User, r: request.Test) =>
+  r.set('Authorization', `Bearer ${u.token}`);
+
+/** A user with a profile, a MoMo account (GH₵1,000.00) and a bank account (0). */
+async function setup() {
+  const me = await ctx.newUser();
+  await as(me, http().post('/api/v1/users/me')).send({}).expect(201);
+  const account = async (
+    name: string,
+    accountType: string,
+    openingBalance = '0',
+  ) =>
+    (
+      await as(me, http().post('/api/v1/accounts'))
+        .send({ name, accountType, currency: 'GHS', openingBalance })
+        .expect(201)
+    ).body.data.id as string;
+  const momo = await account('MoMo', 'MOBILE_MONEY', '100000');
+  const bank = await account('Bank', 'BANK');
+  return { me, momo, bank };
+}
+
+const balance = async (u: User, accountId: string) =>
+  (await as(u, http().get(`/api/v1/accounts/${accountId}`)).expect(200)).body
+    .data.balance as string;
+
+const record = (u: User, body: object) =>
+  as(u, http().post('/api/v1/transactions')).send({
+    currency: 'GHS',
+    transactionDate: '2026-12-19T10:30:00Z',
+    ...body,
+  });
+
+const transfer = (u: User, body: object) =>
+  as(u, http().post('/api/v1/transactions/transfers')).send({
+    currency: 'GHS',
+    transactionDate: '2026-12-19T10:30:00Z',
+    ...body,
+  });
+
+/** Orders rows (or codes) by their first value, a ledger code. */
+const byCode = (a: unknown, b: unknown) => {
+  const x = String(Array.isArray(a) ? a[0] : a);
+  const y = String(Array.isArray(b) ? b[0] : b);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
+async function entryFor(transactionId: string) {
+  return ctx.prisma.journalEntry.findUniqueOrThrow({
+    where: { transactionId },
+    include: { lines: { include: { ledgerAccount: true } } },
+  });
+}
+
+describe('POST /api/v1/transactions', () => {
+  it('records an expense and posts Dr expenses / Cr account', async () => {
+    const { me, momo } = await setup();
+    const res = await record(me, {
+      accountId: momo,
+      type: 'EXPENSE',
+      amount: '15000',
+      description: 'Transport',
+    }).expect(201);
+    expect(res.body.data).toMatchObject({
+      accountId: momo,
+      type: 'EXPENSE',
+      amount: '15000',
+      currency: 'GHS',
+      description: 'Transport',
+      status: 'POSTED',
+      source: 'MANUAL',
+      transactionDate: '2026-12-19T10:30:00.000Z',
+    });
+    const entry = await entryFor(res.body.data.id);
+    expect(entry.status).toBe('POSTED');
+    expect(
+      entry.lines
+        .map((l) => [l.ledgerAccount.code, l.debitAmount, l.creditAmount])
+        .sort(byCode),
+    ).toEqual([
+      ['1020-001', 0n, 15000n],
+      ['5000', 15000n, 0n],
+    ]);
+    expect(await balance(me, momo)).toBe('85000');
+  });
+
+  it('records income and posts Dr account / Cr income', async () => {
+    const { me, bank } = await setup();
+    const res = await record(me, {
+      accountId: bank,
+      type: 'INCOME',
+      amount: '500000',
+    }).expect(201);
+    const entry = await entryFor(res.body.data.id);
+    expect(
+      entry.lines
+        .map((l) => [l.ledgerAccount.code, l.debitAmount, l.creditAmount])
+        .sort(byCode),
+    ).toEqual([
+      ['1010-001', 500000n, 0n],
+      ['4000', 0n, 500000n],
+    ]);
+    expect(await balance(me, bank)).toBe('500000');
+  });
+
+  it('accepts a matching category of the user', async () => {
+    const { me, momo } = await setup();
+    const food = await ctx.prisma.transactionCategory.create({
+      data: { userId: me.id, name: 'Food', type: 'EXPENSE' },
+    });
+    const res = await record(me, {
+      accountId: momo,
+      categoryId: food.id,
+      type: 'EXPENSE',
+      amount: '2500',
+    }).expect(201);
+    expect(res.body.data.categoryId).toBe(food.id);
+  });
+
+  it.each([
+    ['an income category on an expense', 'INCOME', true, 422],
+    ['an inactive category', 'EXPENSE', false, 422],
+  ] as const)('rejects %s', async (_label, type, isActive, status) => {
+    const { me, momo } = await setup();
+    const category = await ctx.prisma.transactionCategory.create({
+      data: { userId: me.id, name: 'Cat', type, isActive },
+    });
+    await record(me, {
+      accountId: momo,
+      categoryId: category.id,
+      type: 'EXPENSE',
+      amount: '1',
+    }).expect(status);
+  });
+
+  it("rejects another user's account or category (404) and records nothing", async () => {
+    const { me, momo } = await setup();
+    const other = await setup();
+    const theirCategory = await ctx.prisma.transactionCategory.create({
+      data: { userId: other.me.id, name: 'Food', type: 'EXPENSE' },
+    });
+    await record(me, {
+      accountId: other.momo,
+      type: 'EXPENSE',
+      amount: '1',
+    }).expect(404);
+    await record(me, {
+      accountId: momo,
+      categoryId: theirCategory.id,
+      type: 'EXPENSE',
+      amount: '1',
+    }).expect(404);
+    expect(await balance(other.me, other.momo)).toBe('100000');
+    expect(
+      await ctx.prisma.transaction.count({
+        where: { userId: me.id, type: 'EXPENSE' },
+      }),
+    ).toBe(0);
+  });
+
+  it('rejects an inactive account (ACCOUNT_INACTIVE)', async () => {
+    const { me, momo } = await setup();
+    await as(me, http().patch(`/api/v1/accounts/${momo}`))
+      .send({ isActive: false })
+      .expect(200);
+    const res = await record(me, {
+      accountId: momo,
+      type: 'EXPENSE',
+      amount: '1',
+    }).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNT_INACTIVE');
+  });
+
+  it('rejects a currency different from the account (ACCOUNT_CURRENCY_MISMATCH)', async () => {
+    const { me, momo } = await setup();
+    const res = await record(me, {
+      accountId: momo,
+      type: 'EXPENSE',
+      amount: '1',
+      currency: 'USD',
+    }).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNT_CURRENCY_MISMATCH');
+  });
+
+  it('leaves no orphaned transaction when journal posting fails', async () => {
+    const { me, momo } = await setup();
+    // Break the chart: the expense ledger can no longer receive postings.
+    await ctx.prisma.ledgerAccount.update({
+      where: { userId_code: { userId: me.id, code: '5000' } },
+      data: { isActive: false },
+    });
+    const res = await record(me, {
+      accountId: momo,
+      type: 'EXPENSE',
+      amount: '1',
+    }).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNTING_VALIDATION_FAILED');
+    expect(
+      await ctx.prisma.transaction.count({
+        where: { userId: me.id, type: 'EXPENSE' },
+      }),
+    ).toBe(0);
+    expect(await balance(me, momo)).toBe('100000');
+  });
+});
+
+describe('POST /api/v1/transactions/transfers', () => {
+  it('moves money between two accounts in one posted entry', async () => {
+    const { me, momo, bank } = await setup();
+    const res = await transfer(me, {
+      sourceAccountId: momo,
+      destinationAccountId: bank,
+      amount: '50000',
+      description: 'Transfer to bank',
+    }).expect(201);
+    expect(res.body.data).toMatchObject({
+      transferGroupId: expect.any(String),
+      sourceAccountId: momo,
+      destinationAccountId: bank,
+      amount: '50000',
+      currency: 'GHS',
+      status: 'POSTED',
+    });
+    expect(await balance(me, momo)).toBe('50000');
+    expect(await balance(me, bank)).toBe('50000');
+    const entry = await entryFor(res.body.data.transactionId);
+    const codes = entry.lines.map((l) => l.ledgerAccount.code).sort(byCode);
+    expect(codes).toEqual(['1010-001', '1020-001']); // no income or expense
+  });
+
+  it('shows in the history of both accounts', async () => {
+    const { me, momo, bank } = await setup();
+    const res = await transfer(me, {
+      sourceAccountId: momo,
+      destinationAccountId: bank,
+      amount: '100',
+    }).expect(201);
+    for (const id of [momo, bank]) {
+      const history = await as(
+        me,
+        http().get(`/api/v1/accounts/${id}/transactions`),
+      ).expect(200);
+      expect(history.body.data.map((t: { id: string }) => t.id)).toContain(
+        res.body.data.transactionId,
+      );
+    }
+  });
+
+  it('rejects a transfer to the same account', async () => {
+    const { me, momo } = await setup();
+    const res = await transfer(me, {
+      sourceAccountId: momo,
+      destinationAccountId: momo,
+      amount: '100',
+    }).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNTING_VALIDATION_FAILED');
+  });
+
+  it("cannot move money to or from another user's account", async () => {
+    const { me, momo } = await setup();
+    const other = await setup();
+    await transfer(me, {
+      sourceAccountId: momo,
+      destinationAccountId: other.bank,
+      amount: '100',
+    }).expect(404);
+    await transfer(me, {
+      sourceAccountId: other.momo,
+      destinationAccountId: momo,
+      amount: '100',
+    }).expect(404);
+    expect(await balance(me, momo)).toBe('100000');
+    expect(await balance(other.me, other.momo)).toBe('100000');
+    expect(await balance(other.me, other.bank)).toBe('0');
+  });
+});
