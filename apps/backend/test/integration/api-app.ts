@@ -44,7 +44,7 @@ export async function createApiApp() {
 
 /**
  * Deletes test users and everything they own that API tests create
- * (ledger, accounts, transactions, categories, income). Posted journals are immutable, so the
+ * (ledger, accounts, transactions, categories, income, commitments). Posted journals are immutable, so the
  * transaction sets the maintenance purge flag.
  */
 export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
@@ -54,6 +54,8 @@ export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
     await tx.$executeRawUnsafe(
       `SET LOCAL spendsense.allow_ledger_purge = 'on'`,
     );
+    await tx.scheduledEvent.deleteMany({ where: { userId } });
+    await tx.financialCommitment.deleteMany({ where: { userId } });
     await tx.expectedIncome.deleteMany({ where: { userId } });
     await tx.incomeSource.deleteMany({ where: { userId } });
     await tx.journalLine.deleteMany({ where: { journalEntry: { userId } } });
