@@ -89,7 +89,7 @@ export async function createTransaction(
 export async function createJournalEntry(
   tx: Tx,
   userId: string,
-  overrides: { reversalOfId?: string; status?: 'DRAFT' | 'POSTED' } = {},
+  overrides: { reversalOfId?: string } = {},
 ) {
   const transaction = await createTransaction(tx, userId);
   return tx.journalEntry.create({

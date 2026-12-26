@@ -64,3 +64,20 @@ describe('Row Level Security (direct Supabase access)', () => {
       expect(await tx.account.count({ where: { userId: user.id } })).toBe(1);
     }));
 });
+
+describe('Internal database functions', () => {
+  it.each([
+    ['ledger_purge_allowed()', 'SELECT ledger_purge_allowed()'],
+    [
+      'journal_entry_assert_balanced(uuid)',
+      'SELECT journal_entry_assert_balanced(gen_random_uuid())',
+    ],
+  ])('cannot be called by Data API roles: %s', (_name, sql) =>
+    withRollback(prisma, async (tx) => {
+      await tx.$executeRawUnsafe('SET LOCAL ROLE anon');
+      await expect(tx.$queryRawUnsafe(sql)).rejects.toThrow(
+        /permission denied/,
+      );
+    }),
+  );
+});

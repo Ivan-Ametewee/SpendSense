@@ -113,9 +113,7 @@ describe('JournalEntry', () => {
   it('links a reversing entry to the entry it reverses', () =>
     withRollback(prisma, async (tx) => {
       const user = await createUser(tx);
-      const original = await createJournalEntry(tx, user.id, {
-        status: 'POSTED',
-      });
+      const original = await createJournalEntry(tx, user.id);
       const reversal = await createJournalEntry(tx, user.id, {
         reversalOfId: original.id,
       });

@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module.js';
 import { PrismaModule } from '../../infrastructure/database/prisma.module.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AccountingModule } from './accounting.module.js';
 
 describe('AccountingModule', () => {
@@ -20,7 +21,11 @@ describe('AccountingModule', () => {
         PrismaModule,
         ConsumerModule,
       ],
-    }).compile();
+    })
+      // Wiring only: no database connection in unit tests.
+      .overrideProvider(PrismaService)
+      .useValue({})
+      .compile();
     expect(moduleRef.get(AccountingModule)).toBeInstanceOf(AccountingModule);
   });
 });
