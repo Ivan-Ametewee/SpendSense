@@ -17,10 +17,13 @@ describe('Transaction', () => {
       withRollback(prisma, async (tx) => {
         const user = await createUser(tx);
         const account = await createAccount(tx, user.id);
+        const destination =
+          type === 'TRANSFER' ? await createAccount(tx, user.id) : null;
         const created = await tx.transaction.create({
           data: {
             userId: user.id,
             accountId: account.id,
+            destinationAccountId: destination?.id,
             type,
             amount: 50_000n,
             currency: 'GHS',
@@ -140,4 +143,42 @@ describe('TransactionCategory', () => {
       });
       expect(found.transactions.map((t) => t.id)).toEqual([transaction.id]);
     }));
+
+  it('requires a distinct destination for transfers, and only for transfers', async () => {
+    const attempt = (
+      type: 'TRANSFER' | 'EXPENSE',
+      destination: 'none' | 'same' | 'other',
+    ) =>
+      withRollback(prisma, async (tx) => {
+        const user = await createUser(tx);
+        const account = await createAccount(tx, user.id);
+        const other = await createAccount(tx, user.id);
+        await tx.transaction.create({
+          data: {
+            userId: user.id,
+            accountId: account.id,
+            destinationAccountId:
+              destination === 'none'
+                ? null
+                : destination === 'same'
+                  ? account.id
+                  : other.id,
+            type,
+            amount: 1n,
+            currency: 'GHS',
+            transactionDate: new Date(),
+          },
+        });
+      });
+    await expect(attempt('TRANSFER', 'none')).rejects.toThrow(
+      /transfer_destination_check/,
+    );
+    await expect(attempt('TRANSFER', 'same')).rejects.toThrow(
+      /distinct_accounts_check/,
+    );
+    await expect(attempt('EXPENSE', 'other')).rejects.toThrow(
+      /transfer_destination_check/,
+    );
+    await expect(attempt('TRANSFER', 'other')).resolves.toBeUndefined();
+  });
 });

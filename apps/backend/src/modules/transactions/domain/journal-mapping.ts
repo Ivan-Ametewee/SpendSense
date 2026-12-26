@@ -1,3 +1,4 @@
+import { AccountingValidationError } from '../../accounting/domain/accounting.errors.js';
 import type { RawJournalLine } from '../../accounting/domain/services/journal-lines.js';
 
 /** Amount and currency shared by every mapping. */
@@ -30,4 +31,25 @@ export function expenseLines(
   p: PostingAmount & { accountLedgerId: string; expenseLedgerId: string },
 ): RawJournalLine[] {
   return [debit(p.expenseLedgerId, p), credit(p.accountLedgerId, p)];
+}
+
+/**
+ * Money moved between two of the user's accounts:
+ * Dr destination (asset) / Cr source (asset). Never income or expense.
+ */
+export function transferLines(
+  p: PostingAmount & { sourceLedgerId: string; destinationLedgerId: string },
+): RawJournalLine[] {
+  if (p.sourceLedgerId === p.destinationLedgerId) {
+    throw new AccountingValidationError(
+      'A transfer needs two different accounts.',
+      [
+        {
+          field: 'destinationAccountId',
+          message: 'Choose a different account.',
+        },
+      ],
+    );
+  }
+  return [debit(p.destinationLedgerId, p), credit(p.sourceLedgerId, p)];
 }

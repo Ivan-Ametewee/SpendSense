@@ -274,10 +274,11 @@ model Account {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user             User              @relation(fields: [userId], references: [id])
-  ledgerAccount    LedgerAccount?
-  transactions     Transaction[]
-  snapshotAccounts SnapshotAccount[]
+  user              User              @relation(fields: [userId], references: [id])
+  ledgerAccount     LedgerAccount?
+  transactions      Transaction[]     @relation("TransactionAccount")
+  incomingTransfers Transaction[]     @relation("TransferDestination")
+  snapshotAccounts  SnapshotAccount[]
 
   @@index([userId, isActive])
   @@map("accounts")
@@ -401,6 +402,10 @@ model Transaction {
   /// Groups the legs of one transfer between the user's accounts.
   transferGroupId String? @map("transfer_group_id") @db.Uuid
 
+  /// TRANSFER only: the receiving account (`accountId` is the source).
+  /// One transfer = one transaction and one entry touching both accounts.
+  destinationAccountId String? @map("destination_account_id") @db.Uuid
+
   /// Set on the original: the transaction that reversed it.
   reversedById String? @unique @map("reversed_by_id") @db.Uuid
 
@@ -408,7 +413,8 @@ model Transaction {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user                 User                  @relation(fields: [userId], references: [id])
-  account              Account               @relation(fields: [accountId], references: [id])
+  account              Account               @relation("TransactionAccount", fields: [accountId], references: [id])
+  destinationAccount   Account?              @relation("TransferDestination", fields: [destinationAccountId], references: [id], onDelete: Restrict)
   category             TransactionCategory?  @relation(fields: [categoryId], references: [id])
   reversedBy           Transaction?          @relation("TransactionReversal", fields: [reversedById], references: [id])
   reversalOf           Transaction?          @relation("TransactionReversal")
@@ -419,6 +425,7 @@ model Transaction {
   debtPayments         DebtPayment[]
 
   @@unique([userId, idempotencyKey])
+  @@index([destinationAccountId, transactionDate])
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, type, status])
   @@index([accountId, transactionDate])
