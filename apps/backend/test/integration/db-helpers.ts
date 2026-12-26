@@ -35,3 +35,18 @@ export function createUser(tx: Tx, overrides: { email?: string } = {}) {
     data: { email: overrides.email ?? `test-${randomUUID()}@example.com` },
   });
 }
+
+export function createAccount(
+  tx: Tx,
+  userId: string,
+  overrides: { name?: string; currency?: string } = {},
+) {
+  return tx.account.create({
+    data: {
+      userId,
+      name: overrides.name ?? 'Cash',
+      accountType: 'CASH',
+      currency: overrides.currency ?? 'GHS',
+    },
+  });
+}

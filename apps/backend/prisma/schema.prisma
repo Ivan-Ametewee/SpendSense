@@ -23,6 +23,19 @@ enum AccountType {
   OTHER
 }
 
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -37,8 +50,9 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  preference UserPreference?
-  accounts   Account[]
+  preference     UserPreference?
+  accounts       Account[]
+  ledgerAccounts LedgerAccount[]
 
   @@map("users")
 }
@@ -85,8 +99,43 @@ model Account {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user User @relation(fields: [userId], references: [id])
+  user          User           @relation(fields: [userId], references: [id])
+  ledgerAccount LedgerAccount?
 
   @@index([userId, isActive])
   @@map("accounts")
+}
+
+// ---------------------------------------------------------------------------
+// Accounting
+// ---------------------------------------------------------------------------
+
+/// Chart-of-accounts entry (cash asset, salary income, rent expense...).
+/// Asset ledger accounts can be linked to the user's real financial account.
+model LedgerAccount {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  code String
+  name String
+
+  accountType   LedgerAccountType @map("account_type")
+  normalBalance NormalBalance     @map("normal_balance")
+
+  currency String @db.VarChar(3)
+
+  /// Set for ledger accounts that track a real financial account.
+  financialAccountId String? @unique @map("financial_account_id") @db.Uuid
+
+  isSystem Boolean @default(false) @map("is_system")
+  isActive Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user             User     @relation(fields: [userId], references: [id])
+  financialAccount Account? @relation(fields: [financialAccountId], references: [id])
+
+  @@unique([userId, code])
+  @@index([userId, accountType])
+  @@map("ledger_accounts")
 }
