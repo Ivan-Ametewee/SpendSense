@@ -20,6 +20,7 @@ import { FinancialOverviewService } from '../overview/financial-overview.service
 import { LIQUID_ACCOUNT_TYPES } from '../overview/financial-summary.service.js';
 import { FORECAST_HORIZONS } from './domain/forecast-input.js';
 import { SNAPSHOT_CALCULATION_VERSION } from './domain/forecast-version.js';
+import { snapshotFingerprint } from './domain/snapshot-fingerprint.js';
 
 /** Snapshots cover the longest forecast horizon, so any forecast can use one. */
 export const SNAPSHOT_HORIZON_DAYS = Math.max(...FORECAST_HORIZONS);
@@ -67,20 +68,28 @@ export class SnapshotService {
       (f) => f.currency === currency,
     );
     const liquid = accounts.reduce((n, a) => n + a.balance, 0n);
+    const events = [...commitments, ...income, ...debts];
+    const figuresData = {
+      currency,
+      totalLiquidAssets: liquid,
+      totalLiabilities: figures?.totalLiabilities ?? 0n,
+      availableFunds: liquid - (figures?.upcomingObligations ?? 0n),
+      safetyBuffer:
+        prefs?.defaultCurrency === currency ? prefs.safetyBuffer : 0n,
+    };
     return this.prisma.financialSnapshot.create({
       data: {
         userId,
         snapshotDate: now,
-        currency,
-        totalLiquidAssets: liquid,
-        totalLiabilities: figures?.totalLiabilities ?? 0n,
-        availableFunds: liquid - (figures?.upcomingObligations ?? 0n),
-        safetyBuffer:
-          prefs?.defaultCurrency === currency ? prefs.safetyBuffer : 0n,
-        sourceVersion: 'unversioned',
+        ...figuresData,
+        sourceVersion: snapshotFingerprint({
+          ...figuresData,
+          accounts,
+          events,
+        }),
         calculationVersion: SNAPSHOT_CALCULATION_VERSION,
         accounts: { create: accounts },
-        events: { create: [...commitments, ...income, ...debts] },
+        events: { create: events },
       },
       include: {
         accounts: true,

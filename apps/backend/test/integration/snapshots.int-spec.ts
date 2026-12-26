@@ -292,3 +292,55 @@ describe('Snapshot debt information (Task 5.2.5)', () => {
     ]);
   });
 });
+
+describe('Snapshot provenance and immutability (Task 5.2.6)', () => {
+  it('fingerprints the captured data: unchanged data, same version', async () => {
+    const { me, post, account } = await user();
+    const bank = await account('BANK', '250000');
+    const first = await snapshots.create(me.id, 'GHS');
+    const again = await snapshots.create(me.id, 'GHS');
+    expect(first.sourceVersion).toMatch(/^sha256:/);
+    expect(again.sourceVersion).toBe(first.sourceVersion);
+    await post('/api/v1/transactions', {
+      accountId: bank,
+      type: 'EXPENSE',
+      amount: '100',
+      currency: 'GHS',
+      transactionDate: new Date().toISOString(),
+    });
+    expect((await snapshots.create(me.id, 'GHS')).sourceVersion).not.toBe(
+      first.sourceVersion,
+    );
+  });
+
+  it('refuses any change to a snapshot or its rows', async () => {
+    const { me, post, account } = await user();
+    await account('BANK', '250000');
+    await post('/api/v1/commitments', {
+      name: 'Rent',
+      amount: '1000',
+      currency: 'GHS',
+      frequency: 'ONE_TIME',
+      nextDueDate: day(3),
+    });
+    const s = await snapshots.create(me.id, 'GHS');
+    await expect(
+      ctx.prisma.financialSnapshot.update({
+        where: { id: s.id },
+        data: { availableFunds: 1n },
+      }),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      ctx.prisma.snapshotAccount.update({
+        where: { id: s.accounts[0].id },
+        data: { balance: 1n },
+      }),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      ctx.prisma.snapshotEvent.update({
+        where: { id: s.events[0].id },
+        data: { amount: 1n },
+      }),
+    ).rejects.toThrow(/immutable/);
+  });
+});
