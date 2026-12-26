@@ -1,10 +1,13 @@
 import { Controller, Get, INestApplication } from '@nestjs/common';
-import { CurrentUser } from '@nestjs/authentication';
 import { Test } from '@nestjs/testing';
 import { generateKeyPair } from 'jose';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
+import {
+  CurrentUser,
+  CurrentUserId,
+} from '../src/common/decorators/current-user.decorator.js';
 import { configureApp } from '../src/app.setup.js';
 import { SupabaseJwtVerifier } from '../src/modules/auth/supabase-jwt.verifier.js';
 import type { SupabaseIdentity } from '../src/modules/auth/supabase-jwt.verifier.js';
@@ -15,6 +18,11 @@ class ProtectedController {
   @Get()
   whoAmI(@CurrentUser() user: SupabaseIdentity) {
     return { id: user.id };
+  }
+
+  @Get('id')
+  myId(@CurrentUserId() id: string) {
+    return { id };
   }
 }
 
@@ -80,6 +88,15 @@ describe('Authentication guard (e2e)', () => {
       .expect(401);
     expect(res.body.error.code).toBe('UNAUTHORIZED');
     expect(JSON.stringify(res.body)).not.toMatch(/ERR_JW/);
+  });
+
+  it('exposes the user id to controllers via @CurrentUserId()', async () => {
+    const token = await auth.sign(userId);
+    const res = await request(app.getHttpServer())
+      .get(`${url}/id`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(res.body).toEqual({ id: userId });
   });
 
   it('keeps health endpoints public', () =>
