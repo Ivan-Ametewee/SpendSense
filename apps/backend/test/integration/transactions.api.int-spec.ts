@@ -440,3 +440,164 @@ describe('GET /api/v1/transactions/:transactionId', () => {
     await as(me, http().get(`/api/v1/transactions/${id}`)).expect(404);
   });
 });
+
+describe('GET /api/v1/transactions', () => {
+  /** Expenses, income and a transfer spread over December. */
+  async function history() {
+    const s = await setup();
+    const food = await ctx.prisma.transactionCategory.create({
+      data: { userId: s.me.id, name: 'Food', type: 'EXPENSE' },
+    });
+    const add = async (body: object, day: string) =>
+      (
+        await record(s.me, {
+          transactionDate: `2026-12-${day}T09:00:00Z`,
+          ...body,
+        }).expect(201)
+      ).body.data.id as string;
+    const ids = {
+      lunch: await add(
+        {
+          accountId: s.momo,
+          type: 'EXPENSE',
+          amount: '2500',
+          categoryId: food.id,
+        },
+        '01',
+      ),
+      taxi: await add(
+        { accountId: s.momo, type: 'EXPENSE', amount: '1500' },
+        '05',
+      ),
+      salary: await add(
+        { accountId: s.bank, type: 'INCOME', amount: '500000' },
+        '10',
+      ),
+      dinner: await add(
+        {
+          accountId: s.bank,
+          type: 'EXPENSE',
+          amount: '8000',
+          categoryId: food.id,
+        },
+        '31',
+      ),
+      move: (
+        await transfer(s.me, {
+          sourceAccountId: s.momo,
+          destinationAccountId: s.bank,
+          amount: '1000',
+          transactionDate: '2026-12-15T09:00:00Z',
+        }).expect(201)
+      ).body.data.transactionId as string,
+    };
+    return { ...s, food, ids };
+  }
+  const list = (u: User, query = '') =>
+    as(u, http().get(`/api/v1/transactions${query}`));
+  const idsOf = (res: request.Response) =>
+    res.body.data.map((t: { id: string }) => t.id);
+
+  it("lists newest first, excluding nobody else's data", async () => {
+    const h = await history();
+    await history(); // another user
+    const res = await list(h.me).expect(200);
+    const { lunch, taxi, salary, dinner, move } = h.ids;
+    const types = res.body.data.map((t: { type: string }) => t.type);
+    expect(types.filter((t: string) => t === 'ADJUSTMENT')).toHaveLength(1);
+    const dated = res.body.data.map(
+      (t: { transactionDate: string }) => t.transactionDate,
+    );
+    expect(dated).toEqual([...dated].sort(byCode).reverse());
+    // The opening-balance adjustment is dated "now"; leave it out here.
+    const mine = idsOf(res).filter((id: string) =>
+      Object.values(h.ids).includes(id),
+    );
+    expect(mine).toEqual([dinner, move, salary, taxi, lunch]);
+    expect(res.body.pagination).toEqual({
+      limit: 20,
+      hasMore: false,
+      nextCursor: null,
+    });
+  }, 90_000); // two full fixture histories
+
+  it.each([
+    [
+      'type',
+      () => `?type=EXPENSE&endDate=2026-12-31`,
+      ['dinner', 'taxi', 'lunch'],
+    ],
+    [
+      'account (incl. transfers in)',
+      (h: Awaited<ReturnType<typeof history>>) =>
+        `?accountId=${h.bank}&endDate=2026-12-31`,
+      ['dinner', 'move', 'salary'],
+    ],
+    [
+      'category',
+      (h: Awaited<ReturnType<typeof history>>) => `?categoryId=${h.food.id}`,
+      ['dinner', 'lunch'],
+    ],
+    [
+      'date range (inclusive days)',
+      () => '?startDate=2026-12-05&endDate=2026-12-15',
+      ['move', 'salary', 'taxi'],
+    ],
+    [
+      'start date only',
+      () => '?startDate=2026-12-31&endDate=2026-12-31',
+      ['dinner'],
+    ],
+  ] as const)('filters by %s', async (_label, query, names) => {
+    const h = await history();
+    const res = await list(h.me, query(h)).expect(200);
+    expect(idsOf(res)).toEqual(names.map((n) => h.ids[n]));
+  });
+
+  it('paginates without gaps or duplicates', async () => {
+    const h = await history();
+    const all = idsOf(await list(h.me).expect(200));
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res: request.Response = await list(
+        h.me,
+        `?limit=2${cursor ? `&cursor=${cursor}` : ''}`,
+      ).expect(200);
+      expect(res.body.data.length).toBeLessThanOrEqual(2);
+      seen.push(...idsOf(res));
+      cursor = res.body.pagination.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(all);
+    expect(seen).toHaveLength(6);
+  });
+
+  it('combines filters with pagination', async () => {
+    const h = await history();
+    const first = await list(h.me, '?type=EXPENSE&limit=2').expect(200);
+    expect(first.body.pagination.hasMore).toBe(true);
+    const second = await list(
+      h.me,
+      `?type=EXPENSE&limit=2&cursor=${first.body.pagination.nextCursor}`,
+    ).expect(200);
+    expect([...idsOf(first), ...idsOf(second)]).toEqual([
+      h.ids.dinner,
+      h.ids.taxi,
+      h.ids.lunch,
+    ]);
+    expect(second.body.pagination.hasMore).toBe(false);
+  });
+
+  it.each([
+    '?startDate=2026-12-10&endDate=2026-12-09',
+    '?startDate=10-12-2026',
+    '?startDate=2026-02-31',
+    '?type=GIFT',
+    '?accountId=bank',
+    '?limit=500',
+    '?cursor=%%%',
+  ])('rejects %s (400)', async (query) => {
+    const { me } = await setup();
+    await list(me, query).expect(400);
+  });
+});

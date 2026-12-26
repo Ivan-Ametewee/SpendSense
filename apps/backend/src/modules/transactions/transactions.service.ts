@@ -3,6 +3,12 @@ import type { JournalEntryStatus } from '../../generated/prisma/enums.js';
 import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
+import {
+  decodeCursor,
+  DEFAULT_PAGE_SIZE,
+  toPage,
+} from '../../common/http/pagination.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { IdempotencyService } from '../../infrastructure/idempotency/idempotency.service.js';
 import {
@@ -20,6 +26,7 @@ import type {
   CreateTransactionDto,
   CreateTransferDto,
 } from './dto/create-transaction.dto.js';
+import type { ListTransactionsQuery } from './dto/list-transactions.query.js';
 import { toTransactionView, type TransactionView } from './transaction.view.js';
 
 export interface TransactionDetailView extends TransactionView {
@@ -207,6 +214,49 @@ export class TransactionsService {
     );
   }
 
+  /**
+   * The user's transactions, newest first (transaction date, then id),
+   * filtered and cursor-paginated (api-specification.md §8.2).
+   */
+  async list(userId: string, query: ListTransactionsQuery) {
+    const range = dateRange(query.startDate, query.endDate);
+    const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+    const after = query.cursor ? decodeCursor(query.cursor) : null;
+    const and: Prisma.TransactionWhereInput[] = [];
+    if (query.accountId) {
+      and.push({
+        OR: [
+          { accountId: query.accountId },
+          { destinationAccountId: query.accountId },
+        ],
+      });
+    }
+    if (after) {
+      and.push({
+        OR: [
+          { transactionDate: { lt: after.at } },
+          { transactionDate: after.at, id: { lt: after.id } },
+        ],
+      });
+    }
+    const rows = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        type: query.type,
+        categoryId: query.categoryId,
+        transactionDate: range,
+        AND: and,
+      },
+      orderBy: [{ transactionDate: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+    });
+    const page = toPage(rows, limit, (t) => ({
+      at: t.transactionDate,
+      id: t.id,
+    }));
+    return { ...page, data: page.data.map(toTransactionView) };
+  }
+
   /** One of the user's transactions with its accounting status (§8.3). */
   async get(
     userId: string,
@@ -347,4 +397,27 @@ export class TransactionsService {
     }
     return ledger.id;
   }
+}
+
+/** [startDate 00:00, day after endDate 00:00) in UTC; both ends optional. */
+function dateRange(startDate?: string, endDate?: string) {
+  if (!startDate && !endDate) return undefined;
+  const start = startDate ? new Date(`${startDate}T00:00:00Z`) : undefined;
+  const end = endDate ? new Date(`${endDate}T00:00:00Z`) : undefined;
+  if (end) end.setUTCDate(end.getUTCDate() + 1);
+  // Reject impossible days (2026-02-31 would silently roll over).
+  const realDay = (day: string | undefined, d: Date | undefined) =>
+    !day || (!!d && !isNaN(d.getTime()) && d.toISOString().startsWith(day));
+  const invalid =
+    !realDay(startDate, start) ||
+    !realDay(endDate, endDate ? new Date(`${endDate}T00:00:00Z`) : undefined);
+  if (invalid || (start && end && start >= end)) {
+    throw new AppException(
+      ErrorCode.VALIDATION_ERROR,
+      'Choose a valid date range: the start must not be after the end.',
+      HttpStatus.BAD_REQUEST,
+      [{ field: 'startDate', message: 'Invalid date range.' }],
+    );
+  }
+  return { gte: start, lt: end };
 }

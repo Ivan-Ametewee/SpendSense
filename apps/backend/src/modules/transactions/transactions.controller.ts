@@ -1,11 +1,21 @@
-import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
+import { paginated } from '../../common/http/pagination.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import {
   CreateTransactionDto,
   CreateTransferDto,
 } from './dto/create-transaction.dto.js';
+import { ListTransactionsQuery } from './dto/list-transactions.query.js';
 import { TransactionsService } from './transactions.service.js';
 
 @Controller('transactions')
@@ -31,6 +41,14 @@ export class TransactionsController {
     return ok(
       await this.transactions.createTransfer(userId, body, idempotencyKey),
     );
+  }
+
+  @Get()
+  async list(
+    @CurrentUserId() userId: string,
+    @Query() query: ListTransactionsQuery,
+  ) {
+    return paginated(await this.transactions.list(userId, query));
   }
 
   @Get(':transactionId')
