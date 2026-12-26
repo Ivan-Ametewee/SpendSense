@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
-import { isSupportedCurrency } from '../../common/money/currencies.js';
+import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ChartOfAccountsService } from '../accounting/application/services/chart-of-accounts.service.js';
@@ -270,17 +270,6 @@ function notFound() {
     'We could not find that record.',
     HttpStatus.NOT_FOUND,
   );
-}
-
-function assertSupportedCurrency(currency: string) {
-  if (!isSupportedCurrency(currency)) {
-    throw new AppException(
-      ErrorCode.INVALID_CURRENCY,
-      'That currency is not supported yet.',
-      HttpStatus.BAD_REQUEST,
-      [{ field: 'currency', message: 'Supported currencies: GHS.' }],
-    );
-  }
 }
 
 export function toView(a: AccountRow): AccountView {
