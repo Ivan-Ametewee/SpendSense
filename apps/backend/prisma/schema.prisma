@@ -422,6 +422,7 @@ model Transaction {
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, type, status])
   @@index([accountId, transactionDate])
+  @@index([categoryId])
   @@map("transactions")
 }
 
@@ -509,6 +510,7 @@ model ExpectedIncome {
 
   @@index([userId, expectedDate])
   @@index([userId, status])
+  @@index([incomeSourceId])
   @@map("expected_income")
 }
 
@@ -630,6 +632,7 @@ model SavingsContribution {
   transaction Transaction? @relation(fields: [transactionId], references: [id])
 
   @@index([savingsGoalId, contributedAt])
+  @@index([transactionId])
   @@map("savings_contributions")
 }
 
@@ -688,6 +691,7 @@ model DebtPayment {
   transaction Transaction? @relation(fields: [transactionId], references: [id])
 
   @@index([debtId, paymentDate])
+  @@index([transactionId])
   @@map("debt_payments")
 }
 
@@ -721,6 +725,7 @@ model Scenario {
   results  ScenarioResult[]
 
   @@index([userId, createdAt])
+  @@index([snapshotId])
   @@map("scenarios")
 }
 
@@ -825,6 +830,7 @@ model SnapshotAccount {
   account  Account           @relation(fields: [accountId], references: [id])
 
   @@unique([snapshotId, accountId])
+  @@index([accountId])
   @@map("snapshot_accounts")
 }
 
