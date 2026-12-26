@@ -139,8 +139,9 @@ model LedgerAccount {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  user             User     @relation(fields: [userId], references: [id])
-  financialAccount Account? @relation(fields: [financialAccountId], references: [id])
+  user             User          @relation(fields: [userId], references: [id])
+  financialAccount Account?      @relation(fields: [financialAccountId], references: [id])
+  journalLines     JournalLine[]
 
   @@unique([userId, code])
   @@index([userId, accountType])
@@ -171,8 +172,30 @@ model JournalEntry {
   user       User          @relation(fields: [userId], references: [id])
   reversalOf JournalEntry? @relation("JournalReversal", fields: [reversalOfId], references: [id])
   reversedBy JournalEntry? @relation("JournalReversal")
+  lines      JournalLine[]
 
   @@index([userId, entryDate])
   @@index([userId, status])
   @@map("journal_entries")
+}
+
+/// One debit or credit against a ledger account, in minor units.
+/// DB CHECKs: amounts are non-negative and exactly one side is positive.
+model JournalLine {
+  id String @id @default(uuid()) @db.Uuid
+
+  journalEntryId  String @map("journal_entry_id") @db.Uuid
+  ledgerAccountId String @map("ledger_account_id") @db.Uuid
+
+  debitAmount  BigInt @default(0) @map("debit_amount")
+  creditAmount BigInt @default(0) @map("credit_amount")
+
+  currency String @db.VarChar(3)
+
+  journalEntry  JournalEntry  @relation(fields: [journalEntryId], references: [id])
+  ledgerAccount LedgerAccount @relation(fields: [ledgerAccountId], references: [id])
+
+  @@index([journalEntryId])
+  @@index([ledgerAccountId])
+  @@map("journal_lines")
 }

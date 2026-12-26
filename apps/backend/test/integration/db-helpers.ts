@@ -50,3 +50,31 @@ export function createAccount(
     },
   });
 }
+
+export function createLedgerAccount(
+  tx: Tx,
+  userId: string,
+  overrides: { code?: string } = {},
+) {
+  return tx.ledgerAccount.create({
+    data: {
+      userId,
+      code: overrides.code ?? '1000',
+      name: 'Cash',
+      accountType: 'ASSET',
+      normalBalance: 'DEBIT',
+      currency: 'GHS',
+    },
+  });
+}
+
+export function createJournalEntry(tx: Tx, userId: string) {
+  return tx.journalEntry.create({
+    data: {
+      userId,
+      transactionId: randomUUID(),
+      currency: 'GHS',
+      entryDate: new Date(),
+    },
+  });
+}
