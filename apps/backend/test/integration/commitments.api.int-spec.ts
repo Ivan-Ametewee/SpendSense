@@ -358,3 +358,99 @@ describe('PATCH /api/v1/commitments/:id (Task 3.3.4)', () => {
     expect(now.amount).toBe(120000n);
   });
 });
+
+describe('Commitment pause, resume, complete and cancel (Task 3.3.5)', () => {
+  const act = (u: User, id: string, action: string) =>
+    as(u, http().post(`/api/v1/commitments/${id}/${action}`)).send({});
+  const rent = async (u: User) =>
+    (
+      await createCommitment(u, {
+        name: 'Rent',
+        amount: '120000',
+        frequency: 'MONTHLY',
+        nextDueDate: '2027-01-01',
+      }).expect(201)
+    ).body.data;
+
+  it('pauses and resumes, idempotently', async () => {
+    const me = await userWithProfile();
+    const c = await rent(me);
+    expect((await act(me, c.id, 'pause').expect(200)).body.data.status).toBe(
+      'PAUSED',
+    );
+    expect((await act(me, c.id, 'pause').expect(200)).body.data.status).toBe(
+      'PAUSED',
+    );
+    expect((await act(me, c.id, 'resume').expect(200)).body.data.status).toBe(
+      'ACTIVE',
+    );
+    expect((await act(me, c.id, 'resume').expect(200)).body.data.status).toBe(
+      'ACTIVE',
+    );
+  });
+
+  it.each(['complete', 'cancel'] as const)(
+    '%s keeps the record, cancels unpaid occurrences and leaves paid ones',
+    async (action) => {
+      const me = await userWithProfile();
+      const c = await rent(me);
+      const status = action === 'complete' ? 'COMPLETED' : 'CANCELLED';
+      const event = (dueDate: string, s: 'EXPECTED' | 'PAID') =>
+        ctx.prisma.scheduledEvent.create({
+          data: {
+            userId: me.id,
+            type: 'EXPENSE',
+            commitmentId: c.id,
+            amount: 120000n,
+            currency: 'GHS',
+            dueDate: new Date(dueDate),
+            status: s,
+          },
+        });
+      const paid = await event('2027-01-01', 'PAID');
+      const upcoming = await event('2027-02-01', 'EXPECTED');
+      const res = await act(me, c.id, action).expect(200);
+      expect(res.body.data).toMatchObject({ id: c.id, status });
+      await act(me, c.id, action).expect(200);
+      const after = await ctx.prisma.scheduledEvent.findMany({
+        where: { id: { in: [paid.id, upcoming.id] } },
+        orderBy: { dueDate: 'asc' },
+      });
+      expect(after.map((e) => e.status)).toEqual(['PAID', 'CANCELLED']);
+    },
+  );
+
+  it.each([
+    ['resume', 'ACTIVE'],
+    ['pause', 'PAUSED'],
+  ] as const)('a finished commitment cannot %s (409)', async (action) => {
+    const me = await userWithProfile();
+    const c = await rent(me);
+    await act(me, c.id, 'complete').expect(200);
+    const res = await act(me, c.id, action).expect(409);
+    expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
+  });
+
+  it('cannot cancel a completed commitment, or complete a cancelled one (409)', async () => {
+    const me = await userWithProfile();
+    const done = await rent(me);
+    await act(me, done.id, 'complete').expect(200);
+    await act(me, done.id, 'cancel').expect(409);
+    const dropped = await rent(me);
+    await act(me, dropped.id, 'cancel').expect(200);
+    await act(me, dropped.id, 'complete').expect(409);
+  });
+
+  it("cannot change another user's commitment (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = await rent(other);
+    for (const action of ['pause', 'resume', 'complete', 'cancel']) {
+      await act(me, theirs.id, action).expect(404);
+    }
+    const now = await ctx.prisma.financialCommitment.findUniqueOrThrow({
+      where: { id: theirs.id },
+    });
+    expect(now.status).toBe('ACTIVE');
+  });
+});

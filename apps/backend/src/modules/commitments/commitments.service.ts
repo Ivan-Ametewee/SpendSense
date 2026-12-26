@@ -127,6 +127,57 @@ export class CommitmentsService {
     return this.get(userId, current.id);
   }
 
+  pause(userId: string, commitmentId: string) {
+    return this.transition(userId, commitmentId, ['ACTIVE'], 'PAUSED');
+  }
+
+  resume(userId: string, commitmentId: string) {
+    return this.transition(userId, commitmentId, ['PAUSED'], 'ACTIVE');
+  }
+
+  /** Ends the commitment; occurrences not yet paid are cancelled. */
+  complete(userId: string, commitmentId: string) {
+    return this.transition(userId, commitmentId, OPEN_STATUSES, 'COMPLETED');
+  }
+
+  /** Ends the commitment; occurrences not yet paid are cancelled. */
+  cancel(userId: string, commitmentId: string) {
+    return this.transition(userId, commitmentId, OPEN_STATUSES, 'CANCELLED');
+  }
+
+  /**
+   * Moves the commitment from one of `from` to `to`. Repeating it is
+   * harmless; any other starting status is 409. The record is never deleted.
+   */
+  private async transition(
+    userId: string,
+    commitmentId: string,
+    from: readonly CommitmentStatus[],
+    to: CommitmentStatus,
+  ): Promise<CommitmentView> {
+    const current = await this.owned(userId, commitmentId);
+    if (current.status === to) return toCommitmentView(current);
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.financialCommitment.updateMany({
+        where: { id: current.id, userId, status: { in: [...from] } },
+        data: { status: to },
+      });
+      if (count !== 1) throw closed();
+      if (to === 'COMPLETED' || to === 'CANCELLED') {
+        await tx.scheduledEvent.updateMany({
+          where: {
+            commitmentId: current.id,
+            userId,
+            actualTransactionId: null,
+            status: { in: ['EXPECTED', 'CONFIRMED', 'DELAYED', 'OVERDUE'] },
+          },
+          data: { status: 'CANCELLED' },
+        });
+      }
+    });
+    return this.get(userId, current.id);
+  }
+
   protected async owned(userId: string, commitmentId: string) {
     const commitment = await this.prisma.financialCommitment.findFirst({
       where: { id: commitmentId, userId },
@@ -151,7 +202,7 @@ export const OPEN_STATUSES = [
 export function closed() {
   return new AppException(
     ErrorCode.INVALID_FINANCIAL_STATE,
-    'This commitment has been completed or cancelled.',
+    'This commitment cannot change from its current status.',
     HttpStatus.CONFLICT,
   );
 }

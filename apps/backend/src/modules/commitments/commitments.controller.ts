@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -51,5 +52,41 @@ export class CommitmentsController {
     @Body() body: UpdateCommitmentDto,
   ) {
     return ok(await this.commitments.update(userId, commitmentId, body));
+  }
+
+  @Post(':commitmentId/pause')
+  @HttpCode(200)
+  async pause(
+    @CurrentUserId() userId: string,
+    @Param('commitmentId', ParseIdPipe) commitmentId: string,
+  ) {
+    return ok(await this.commitments.pause(userId, commitmentId));
+  }
+
+  @Post(':commitmentId/resume')
+  @HttpCode(200)
+  async resume(
+    @CurrentUserId() userId: string,
+    @Param('commitmentId', ParseIdPipe) commitmentId: string,
+  ) {
+    return ok(await this.commitments.resume(userId, commitmentId));
+  }
+
+  @Post(':commitmentId/complete')
+  @HttpCode(200)
+  async complete(
+    @CurrentUserId() userId: string,
+    @Param('commitmentId', ParseIdPipe) commitmentId: string,
+  ) {
+    return ok(await this.commitments.complete(userId, commitmentId));
+  }
+
+  @Post(':commitmentId/cancel')
+  @HttpCode(200)
+  async cancel(
+    @CurrentUserId() userId: string,
+    @Param('commitmentId', ParseIdPipe) commitmentId: string,
+  ) {
+    return ok(await this.commitments.cancel(userId, commitmentId));
   }
 }
