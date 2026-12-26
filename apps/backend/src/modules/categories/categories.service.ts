@@ -8,6 +8,7 @@ import { toCategoryView, type CategoryView } from './category.view.js';
 import { DEFAULT_CATEGORIES } from './domain/default-categories.js';
 import type { CreateCategoryDto } from './dto/create-category.dto.js';
 import type { ListCategoriesQuery } from './dto/list-categories.query.js';
+import type { UpdateCategoryDto } from './dto/update-category.dto.js';
 
 @Injectable()
 export class CategoriesService {
@@ -78,6 +79,62 @@ export class CategoriesService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Edits a category. Transactions reference it by id, so recorded history
+   * is unchanged; a rename simply relabels it everywhere.
+   */
+  async update(
+    userId: string,
+    categoryId: string,
+    input: UpdateCategoryDto,
+  ): Promise<CategoryView> {
+    const current = await this.owned(userId, categoryId);
+    if (input.name !== undefined) {
+      await this.assertNameFree(
+        userId,
+        input.name,
+        current.type as 'INCOME' | 'EXPENSE',
+        categoryId,
+      );
+    }
+    try {
+      return toCategoryView(
+        await this.prisma.transactionCategory.update({
+          where: { id: current.id },
+          data: {
+            name: input.name,
+            icon: input.icon,
+            color: input.color,
+            description: input.description,
+            isActive: input.isActive,
+          },
+        }),
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw duplicate(input.name ?? current.name, false);
+      }
+      throw error;
+    }
+  }
+
+  private async owned(userId: string, categoryId: string) {
+    const category = await this.prisma.transactionCategory.findFirst({
+      where: { id: categoryId, userId },
+    });
+    if (!category) {
+      throw new AppException(
+        ErrorCode.RESOURCE_NOT_FOUND,
+        'We could not find that record.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return category;
   }
 
   /** 409 if the user already has a category of this type with this name. */

@@ -191,3 +191,99 @@ describe('POST /api/v1/categories (Task 3.1.4)', () => {
     await create(me, body).expect(400);
   });
 });
+
+describe('PATCH /api/v1/categories/:categoryId (Task 3.1.5)', () => {
+  const patch = (u: User, id: string, body: object) =>
+    as(u, http().patch(`/api/v1/categories/${id}`)).send(body);
+  const findDefault = (u: User, name: string) =>
+    ctx.prisma.transactionCategory.findFirstOrThrow({
+      where: { userId: u.id, name },
+    });
+
+  it('renames a category without changing recorded transactions', async () => {
+    const me = await userWithProfile();
+    const transport = await findDefault(me, 'Transport');
+    const account = (
+      await as(me, http().post('/api/v1/accounts'))
+        .send({
+          name: 'Cash',
+          accountType: 'CASH',
+          currency: 'GHS',
+          openingBalance: '1000',
+        })
+        .expect(201)
+    ).body.data;
+    const t = (
+      await as(me, http().post('/api/v1/transactions'))
+        .send({
+          accountId: account.id,
+          categoryId: transport.id,
+          type: 'EXPENSE',
+          amount: '300',
+          currency: 'GHS',
+          transactionDate: '2026-12-19T10:30:00Z',
+        })
+        .expect(201)
+    ).body.data;
+
+    const res = await patch(me, transport.id, {
+      name: 'Trotro & taxi',
+      icon: 'local_taxi',
+      color: '#B45309',
+    }).expect(200);
+    expect(res.body.data).toMatchObject({
+      id: transport.id,
+      name: 'Trotro & taxi',
+      icon: 'local_taxi',
+      color: '#B45309',
+      type: 'EXPENSE',
+      isDefault: true,
+    });
+    const after = await as(
+      me,
+      http().get(`/api/v1/transactions/${t.id}`),
+    ).expect(200);
+    expect(after.body.data).toMatchObject({
+      categoryId: transport.id,
+      amount: '300',
+      status: 'POSTED',
+    });
+  });
+
+  it('restores an archived category', async () => {
+    const me = await userWithProfile();
+    const gifts = await findDefault(me, 'Gifts');
+    await ctx.prisma.transactionCategory.update({
+      where: { id: gifts.id },
+      data: { isActive: false },
+    });
+    const res = await patch(me, gifts.id, { isActive: true }).expect(200);
+    expect(res.body.data.isActive).toBe(true);
+  });
+
+  it('refuses a rename onto another category of the same type (409)', async () => {
+    const me = await userWithProfile();
+    const health = await findDefault(me, 'Health');
+    await patch(me, health.id, { name: 'transport' }).expect(409);
+    await patch(me, health.id, { name: 'HEALTH' }).expect(200); // own name, new case
+  });
+
+  it.each([
+    ['the type', { type: 'INCOME' }],
+    ['the default flag', { isDefault: false }],
+    ['the owner', { userId: crypto.randomUUID() }],
+    ['a blank name', { name: ' ' }],
+  ])('refuses to change %s (400)', async (_label, body) => {
+    const me = await userWithProfile();
+    const health = await findDefault(me, 'Health');
+    await patch(me, health.id, body).expect(400);
+  });
+
+  it("cannot edit another user's category (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = await findDefault(other, 'Health');
+    await patch(me, theirs.id, { name: 'Hacked' }).expect(404);
+    expect((await findDefault(other, 'Health')).name).toBe('Health');
+  });
+});
