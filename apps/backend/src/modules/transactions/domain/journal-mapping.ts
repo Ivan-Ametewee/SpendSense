@@ -24,3 +24,10 @@ export function incomeLines(
 ): RawJournalLine[] {
   return [debit(p.accountLedgerId, p), credit(p.incomeLedgerId, p)];
 }
+
+/** Expense paid from an account: Dr expense / Cr account (asset). */
+export function expenseLines(
+  p: PostingAmount & { accountLedgerId: string; expenseLedgerId: string },
+): RawJournalLine[] {
+  return [debit(p.expenseLedgerId, p), credit(p.accountLedgerId, p)];
+}
