@@ -1,7 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../common/exceptions/error-codes.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import type { SupabaseIdentity } from '../auth/supabase-jwt.verifier.js';
+import type { CreateProfileDto } from './dto/create-profile.dto.js';
 
 export interface UserProfile {
   id: string;
@@ -37,5 +40,46 @@ export class UsersService {
       );
     }
     return profile;
+  }
+
+  /**
+   * Creates the caller's profile (and default preferences) on first use.
+   * The primary key makes this safe against concurrent duplicate requests.
+   */
+  async createProfile(
+    identity: SupabaseIdentity,
+    input: CreateProfileDto,
+  ): Promise<UserProfile> {
+    if (!identity.email) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Your account needs an email address to create a profile.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    try {
+      return await this.prisma.user.create({
+        data: {
+          id: identity.id,
+          email: identity.email,
+          fullName: input.fullName ?? null,
+          avatarUrl: input.avatarUrl ?? null,
+          preference: { create: {} },
+        },
+        select: PROFILE_FIELDS,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new AppException(
+          ErrorCode.DUPLICATE_OPERATION,
+          'Your profile already exists.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
   }
 }
