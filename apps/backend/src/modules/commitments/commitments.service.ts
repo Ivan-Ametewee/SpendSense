@@ -9,10 +9,12 @@ import {
 import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import type { CommitmentStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { toCommitmentView, type CommitmentView } from './commitment.view.js';
 import type { CreateCommitmentDto } from './dto/create-commitment.dto.js';
 import type { ListCommitmentsQuery } from './dto/list-commitments.query.js';
+import type { UpdateCommitmentDto } from './dto/update-commitment.dto.js';
 
 /**
  * Bills and other obligations. A commitment is a plan, not money: balances
@@ -96,6 +98,35 @@ export class CommitmentsService {
     return toCommitmentView(await this.owned(userId, commitmentId));
   }
 
+  /**
+   * Edits an active or paused commitment. Only the plan changes: occurrences
+   * already generated or paid keep their own amount and date (spec §11.7).
+   */
+  async update(
+    userId: string,
+    commitmentId: string,
+    input: UpdateCommitmentDto,
+  ): Promise<CommitmentView> {
+    const current = await this.owned(userId, commitmentId);
+    const { count } = await this.prisma.financialCommitment.updateMany({
+      where: { id: current.id, userId, status: { in: OPEN_STATUSES } },
+      data: {
+        name: input.name,
+        description: input.description,
+        amount: input.amount === undefined ? undefined : BigInt(input.amount),
+        frequency: input.frequency,
+        priority: input.priority,
+        isMandatory: input.isMandatory,
+        nextDueDate:
+          input.nextDueDate === undefined
+            ? undefined
+            : parseDateOnly(input.nextDueDate),
+      },
+    });
+    if (count !== 1) throw closed();
+    return this.get(userId, current.id);
+  }
+
   protected async owned(userId: string, commitmentId: string) {
     const commitment = await this.prisma.financialCommitment.findFirst({
       where: { id: commitmentId, userId },
@@ -109,4 +140,18 @@ export class CommitmentsService {
     }
     return commitment;
   }
+}
+
+/** Commitments that can still be edited, paused or resumed. */
+export const OPEN_STATUSES = [
+  'ACTIVE',
+  'PAUSED',
+] as const satisfies CommitmentStatus[];
+
+export function closed() {
+  return new AppException(
+    ErrorCode.INVALID_FINANCIAL_STATE,
+    'This commitment has been completed or cancelled.',
+    HttpStatus.CONFLICT,
+  );
 }

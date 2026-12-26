@@ -258,3 +258,103 @@ describe('GET /api/v1/commitments (Task 3.3.3)', () => {
     await as(p.me, http().get('/api/v1/commitments/not-a-uuid')).expect(404);
   }, 60_000);
 });
+
+describe('PATCH /api/v1/commitments/:id (Task 3.3.4)', () => {
+  const patch = (u: User, id: string, body: object) =>
+    as(u, http().patch(`/api/v1/commitments/${id}`)).send(body);
+  const rent = async (u: User) =>
+    (
+      await createCommitment(u, {
+        name: 'Rent',
+        amount: '120000',
+        frequency: 'MONTHLY',
+        nextDueDate: '2027-01-01',
+      }).expect(201)
+    ).body.data;
+
+  it('updates the plan', async () => {
+    const me = await userWithProfile();
+    const c = await rent(me);
+    const res = await patch(me, c.id, {
+      name: 'New rent',
+      description: 'After renewal',
+      amount: '150000',
+      frequency: 'QUARTERLY',
+      priority: 'CRITICAL',
+      isMandatory: false,
+      nextDueDate: '2027-04-01',
+    }).expect(200);
+    expect(res.body.data).toMatchObject({
+      id: c.id,
+      name: 'New rent',
+      description: 'After renewal',
+      amount: '150000',
+      currency: 'GHS',
+      frequency: 'QUARTERLY',
+      priority: 'CRITICAL',
+      isMandatory: false,
+      nextDueDate: '2027-04-01',
+      status: 'ACTIVE',
+    });
+  });
+
+  it('does not change occurrences already generated', async () => {
+    const me = await userWithProfile();
+    const c = await rent(me);
+    const event = await ctx.prisma.scheduledEvent.create({
+      data: {
+        userId: me.id,
+        type: 'EXPENSE',
+        commitmentId: c.id,
+        amount: 120000n,
+        currency: 'GHS',
+        dueDate: new Date('2027-01-01'),
+      },
+    });
+    await patch(me, c.id, {
+      amount: '150000',
+      nextDueDate: '2027-01-05',
+    }).expect(200);
+    const now = await ctx.prisma.scheduledEvent.findUniqueOrThrow({
+      where: { id: event.id },
+    });
+    expect(now.amount).toBe(120000n);
+    expect(now.dueDate.toISOString().slice(0, 10)).toBe('2027-01-01');
+  });
+
+  it.each(['COMPLETED', 'CANCELLED'] as const)(
+    'refuses to edit a %s commitment (409)',
+    async (status) => {
+      const me = await userWithProfile();
+      const c = await rent(me);
+      await ctx.prisma.financialCommitment.update({
+        where: { id: c.id },
+        data: { status },
+      });
+      const res = await patch(me, c.id, { amount: '1' }).expect(409);
+      expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
+    },
+  );
+
+  it.each([
+    ['the currency', { currency: 'USD' }],
+    ['the status', { status: 'PAUSED' }],
+    ['a custom schedule', { frequency: 'CUSTOM' }],
+    ['an empty name', { name: '  ' }],
+  ])('rejects %s (400)', async (_label, body) => {
+    const me = await userWithProfile();
+    const c = await rent(me);
+    await patch(me, c.id, body).expect(400);
+  });
+
+  it("cannot edit another user's commitment (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = await rent(other);
+    await patch(me, theirs.id, { amount: '1' }).expect(404);
+    const now = await ctx.prisma.financialCommitment.findUniqueOrThrow({
+      where: { id: theirs.id },
+    });
+    expect(now.amount).toBe(120000n);
+  });
+});
