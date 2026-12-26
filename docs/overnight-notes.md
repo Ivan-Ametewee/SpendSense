@@ -21,6 +21,13 @@ _(filled in at the end of the run)_
 - **⚠️ Never run `prisma migrate reset` on this database.** It drops the whole `public` schema, which would delete Supabase's `public.rls_auto_enable` function and break the `ensure_rls` trigger. To redo an uncommitted migration I drop only its tables and its `_prisma_migrations` row.
 - **Integration tests (`npm run test:int`) run against the real dev database.** Each test runs inside a transaction that is always rolled back, so no test data is left behind. Unit and e2e tests still need no database.
 - **`npm run prisma:migrate:dev` now also runs `prisma generate`.** Prisma 7's `migrate dev` no longer regenerates the client on its own.
+- **1.2.2 UserProfile: no separate table.** Architecture §7.2 ("Users: stores the user's application profile"), the schema doc (`fullName`/`avatarUrl` on `User`) and the API (`GET/PATCH /users/me` reads and writes those fields) all treat the `users` row as the profile. A separate table would contradict them, so each user has exactly one profile: their `users` row.
+- **Additions beyond the doc's model snippets, each needed to meet a task's acceptance criteria or a §2/§14 rule:**
+  - `LedgerAccount`: user FK, plus an optional unique `financialAccountId` ("associated with financial accounts").
+  - `JournalEntry`: `currency` (§2.3), user FK, and a reversal self-relation.
+  - `ScheduledEvent`: `type` (INCOME/EXPENSE only), `expectedIncomeId` ("reference originating … expected income"), a real FK for `actualTransactionId`, a unique `(commitmentId, dueDate)` ("no duplicate occurrences", §14), and a single-origin CHECK.
+- **SQL CHECK constraints are added as each table is created,** rather than in one later "constraints" migration: positive amounts, and journal lines with exactly one positive side. They're cheap to add now and awkward to retrofit once data exists. Cross-row journal balancing and immutability of posted entries belong to the posting service (Phase 2), plus a trigger if needed.
+- **Date-only fields (`expectedDate`, `nextDueDate`, `dueDate`, `targetDate`) are `DATE`.** Points in time (`transactionDate`, `entryDate`, `receivedAt`) are `TIMESTAMPTZ`.
 - **`REDIS_URL` is empty in `.env`.** No Redis is running locally.
 
 ## Task log
@@ -31,4 +38,15 @@ _(filled in at the end of the run)_
 | 1.1.3 Prisma service | ✅ | f658ea4 | Real boot, query and close against Supabase verified |
 | 0.2.6 Readiness endpoint | ✅ | 5f561ca | Live: 200 with the real database; 503 when Redis is configured but unreachable |
 | 1.1.4 Migrations | ✅ | c11bd24 | Scripts and docs. First real migration generated and applied in 1.2.1; the shadow database works on Supabase |
-| 1.2.1 User model | ✅ | (next commit) | `users` table, UUID ids, TIMESTAMPTZ, RLS; 3 integration tests |
+| 1.2.1 User model | ✅ | 524d077 | `users` table, UUID ids, TIMESTAMPTZ, RLS; 3 integration tests |
+| 1.2.2 UserProfile | ✅ (by design) | (none) | The `users` row is the profile; see Decisions |
+| 1.2.3 UserPreference | ✅ | 104443c | |
+| 1.2.4 Account | ✅ | c414fb2 | Only an opening balance is stored; no editable balance column |
+| 1.2.5 LedgerAccount | ✅ | 24297a4 | |
+| 1.2.6 JournalEntry | ✅ | 31596a7 | |
+| 1.2.7 JournalLine | ✅ | 697439f | DB CHECKs on line amounts |
+| 1.2.8 Transaction | ✅ | 319e44a | Positive amount CHECK, idempotency unique |
+| 1.2.9 TransactionCategory | ✅ | 084a94e | |
+| 1.2.10 ExpectedIncome (+IncomeSource) | ✅ | 7f08601 | |
+| 1.2.11 FinancialCommitment | ✅ | 7ada780 | |
+| 1.2.12 ScheduledEvent | ✅ | 064442c | |
