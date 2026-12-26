@@ -5,6 +5,7 @@ import { validateEnv } from './config/env.validation.js';
 import { OwnershipModule } from './common/ownership/ownership.module.js';
 import { PrismaModule } from './infrastructure/database/prisma.module.js';
 import { AccountingModule } from './modules/accounting/accounting.module.js';
+import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { PreferencesModule } from './modules/preferences/preferences.module.js';
@@ -29,6 +30,7 @@ import { UsersModule } from './modules/users/users.module.js';
     UsersModule,
     PreferencesModule,
     AccountingModule,
+    AccountsModule,
   ],
 })
 export class AppModule {}
