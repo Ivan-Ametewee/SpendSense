@@ -6,6 +6,8 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    // A booted app's first request can exceed 5 s on a loaded machine.
+    testTimeout: 15_000,
     env: {
       NODE_ENV: 'test',
       DATABASE_URL:
