@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../../../common/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../common/exceptions/error-codes.js';
 import type { DbClient } from '../../../../infrastructure/database/db-client.js';
+import { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../infrastructure/database/prisma.service.js';
 import { AccountingValidationError } from '../../domain/accounting.errors.js';
 import type { JournalLineSpec } from '../../domain/journal-line.js';
@@ -36,6 +37,7 @@ export class JournalService {
     transactionId: string,
     input: JournalEntryInput,
     db: DbClient = this.prisma,
+    reversalOfId?: string,
   ) {
     const lines = await this.validate(userId, input, db);
     const owned = await db.transaction.findFirst({
@@ -51,6 +53,7 @@ export class JournalService {
         description: input.description ?? null,
         currency: input.currency,
         entryDate: input.entryDate,
+        reversalOfId: reversalOfId ?? null,
         lines: {
           create: lines.map(toLineRow),
         },
@@ -141,6 +144,69 @@ export class JournalService {
     return { ...entry, status: 'POSTED' as const, postedAt };
   }
 
+  /**
+   * Reverses a POSTED entry: creates and posts a new entry with every debit
+   * and credit swapped, linked via `reversalOfId`, recorded against the
+   * user's reversal transaction. The original entry is left unchanged.
+   */
+  reverse(
+    userId: string,
+    entryId: string,
+    reversalTransactionId: string,
+    options: { entryDate?: Date; description?: string } = {},
+    db?: DbClient,
+  ) {
+    const run = async (tx: DbClient) => {
+      const original = await tx.journalEntry.findFirst({
+        where: { id: entryId, userId },
+        include: { lines: true, reversedBy: { select: { id: true } } },
+      });
+      if (!original) throw notFound();
+      if (original.reversedBy) throw alreadyReversed();
+      if (original.status !== 'POSTED' || original.reversalOfId) {
+        throw new AppException(
+          ErrorCode.INVALID_REVERSAL,
+          original.reversalOfId
+            ? 'A reversal cannot itself be reversed.'
+            : 'Only posted entries can be reversed.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
+      let draft;
+      try {
+        draft = await this.createDraft(
+          userId,
+          reversalTransactionId,
+          {
+            description:
+              options.description ??
+              `Reversal of ${original.description ?? 'entry'}`,
+            entryDate: options.entryDate ?? new Date(),
+            currency: original.currency,
+            lines: original.lines.map((l) => ({
+              ledgerAccountId: l.ledgerAccountId,
+              debitAmount: l.creditAmount,
+              creditAmount: l.debitAmount,
+              currency: l.currency,
+            })),
+          },
+          tx,
+          original.id,
+        );
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          throw alreadyReversed();
+        }
+        throw error;
+      }
+      return this.postWithin(userId, draft.id, tx);
+    };
+    return db ? run(db) : this.prisma.$transaction(run);
+  }
+
   /** Full validation: line shape, ledger references and balance. */
   private async validate(
     userId: string,
@@ -190,6 +256,14 @@ export function toAppException(error: unknown): unknown {
     );
   }
   return error;
+}
+
+function alreadyReversed() {
+  return new AppException(
+    ErrorCode.TRANSACTION_ALREADY_REVERSED,
+    'This entry has already been reversed.',
+    HttpStatus.CONFLICT,
+  );
 }
 
 function alreadyPosted() {

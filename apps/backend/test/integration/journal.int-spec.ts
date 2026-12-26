@@ -238,3 +238,112 @@ describe('JournalService.updateDraft', () => {
       expect(e.code).toBe('RESOURCE_NOT_FOUND');
     }));
 });
+
+describe('JournalService.reverse', () => {
+  async function postedExpense(tx: Tx) {
+    const l = await setupLedger(tx);
+    const draft = await journal.createDraft(
+      l.user.id,
+      l.transaction.id,
+      expenseEntry(l),
+      tx,
+    );
+    const entry = await journal.post(l.user.id, draft.id, tx);
+    const reversalTx = await createTransaction(tx, l.user.id, {
+      accountId: l.account.id,
+    });
+    return { l, entry, reversalTx };
+  }
+
+  it('creates a posted entry that exactly offsets the original', () =>
+    withRollback(prisma, async (tx) => {
+      const { l, entry, reversalTx } = await postedExpense(tx);
+      const reversal = await journal.reverse(
+        l.user.id,
+        entry.id,
+        reversalTx.id,
+        {},
+        tx,
+      );
+      expect(reversal).toMatchObject({
+        status: 'POSTED',
+        reversalOfId: entry.id,
+      });
+      const lines = await tx.journalLine.findMany({
+        where: { journalEntryId: reversal.id },
+      });
+      const original = await tx.journalLine.findMany({
+        where: { journalEntryId: entry.id },
+      });
+      for (const o of original) {
+        const r = lines.find((x) => x.ledgerAccountId === o.ledgerAccountId)!;
+        expect([r.debitAmount, r.creditAmount]).toEqual([
+          o.creditAmount,
+          o.debitAmount,
+        ]);
+      }
+      expect(await postedTotal(tx, l.cash.id)).toBe(0n);
+      expect(await postedTotal(tx, l.expenses.id)).toBe(0n);
+    }));
+
+  it('leaves the original entry unchanged', () =>
+    withRollback(prisma, async (tx) => {
+      const { l, entry, reversalTx } = await postedExpense(tx);
+      const before = await tx.journalEntry.findUniqueOrThrow({
+        where: { id: entry.id },
+        include: { lines: { orderBy: { id: 'asc' } } },
+      });
+      await journal.reverse(l.user.id, entry.id, reversalTx.id, {}, tx);
+      const after = await tx.journalEntry.findUniqueOrThrow({
+        where: { id: entry.id },
+        include: { lines: { orderBy: { id: 'asc' } } },
+      });
+      expect(after).toEqual(before);
+    }));
+
+  it('prevents a duplicate reversal', () =>
+    withRollback(prisma, async (tx) => {
+      const { l, entry, reversalTx } = await postedExpense(tx);
+      await journal.reverse(l.user.id, entry.id, reversalTx.id, {}, tx);
+      const another = await createTransaction(tx, l.user.id, {
+        accountId: l.account.id,
+      });
+      const e = await rejection(
+        journal.reverse(l.user.id, entry.id, another.id, {}, tx),
+      );
+      expect(e.code).toBe('TRANSACTION_ALREADY_REVERSED');
+    }));
+
+  it('refuses to reverse a draft or a reversal', () =>
+    withRollback(prisma, async (tx) => {
+      const { l, entry, reversalTx } = await postedExpense(tx);
+      const reversal = await journal.reverse(
+        l.user.id,
+        entry.id,
+        reversalTx.id,
+        {},
+        tx,
+      );
+      const t3 = await createTransaction(tx, l.user.id, {
+        accountId: l.account.id,
+      });
+      const e1 = await rejection(
+        journal.reverse(l.user.id, reversal.id, t3.id, {}, tx),
+      );
+      expect(e1.code).toBe('INVALID_REVERSAL');
+
+      const t4 = await createTransaction(tx, l.user.id, {
+        accountId: l.account.id,
+      });
+      const draft = await journal.createDraft(
+        l.user.id,
+        t4.id,
+        expenseEntry(l),
+        tx,
+      );
+      const e2 = await rejection(
+        journal.reverse(l.user.id, draft.id, t3.id, {}, tx),
+      );
+      expect(e2.code).toBe('INVALID_REVERSAL');
+    }));
+});
