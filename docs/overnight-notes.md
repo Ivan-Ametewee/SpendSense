@@ -26,7 +26,7 @@ Nothing is left on a branch.
 **☕ Where to start (10 minutes):**
 1. Skim the Decisions below (CUSTOM frequency and the commitment anchor are the ones most worth a look).
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Next up is Phase 3 (categories, income, commitments). `POST /transactions` already accepts `categoryId`, but the categories API arrives in 3.1.
+3. Next up: 3.4 savings goals, then 3.5 debts.
 
 **Phase 2 test coverage map (2.6.x):**
 

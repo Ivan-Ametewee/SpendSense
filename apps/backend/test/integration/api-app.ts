@@ -54,6 +54,10 @@ export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
     await tx.$executeRawUnsafe(
       `SET LOCAL spendsense.allow_ledger_purge = 'on'`,
     );
+    await tx.savingsContribution.deleteMany({
+      where: { savingsGoal: { userId } },
+    });
+    await tx.savingsGoal.deleteMany({ where: { userId } });
     await tx.scheduledEvent.deleteMany({ where: { userId } });
     await tx.financialCommitment.deleteMany({ where: { userId } });
     await tx.expectedIncome.deleteMany({ where: { userId } });
