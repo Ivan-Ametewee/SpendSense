@@ -130,6 +130,17 @@ enum DebtStatus {
   CANCELLED
 }
 
+enum ScenarioEventType {
+  ONE_TIME_INCOME
+  ONE_TIME_EXPENSE
+  INCOME_DELAY
+  INCOME_CHANGE
+  EXPENSE_CHANGE
+  RECURRING_EXPENSE_CHANGE
+  SAVINGS_ADJUSTMENT
+  DEBT_PAYMENT
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -156,6 +167,7 @@ model User {
   scheduledEvents ScheduledEvent[]
   savingsGoals    SavingsGoal[]
   debts           Debt[]
+  scenarios       Scenario[]
 
   @@map("users")
 }
@@ -616,4 +628,86 @@ model DebtPayment {
 
   @@index([debtId, paymentDate])
   @@map("debt_payments")
+}
+
+// ---------------------------------------------------------------------------
+// Scenarios (financial time travel)
+// ---------------------------------------------------------------------------
+
+/// A hypothetical "what if" built on a financial snapshot. Entirely
+/// separate from real transactions: scenario events never create journal
+/// entries. `snapshotId` must be ownership-checked by the application.
+model Scenario {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  name        String
+  description String?
+
+  /// Snapshot the scenario is simulated against (FK added with snapshots).
+  snapshotId String @map("snapshot_id") @db.Uuid
+
+  currency String @db.VarChar(3)
+
+  isSaved Boolean @default(false) @map("is_saved")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User             @relation(fields: [userId], references: [id])
+  events  ScenarioEvent[]
+  results ScenarioResult[]
+
+  @@index([userId, createdAt])
+  @@map("scenarios")
+}
+
+/// A hypothetical change applied in a scenario.
+model ScenarioEvent {
+  id String @id @default(uuid()) @db.Uuid
+
+  scenarioId String @map("scenario_id") @db.Uuid
+
+  type ScenarioEventType
+
+  amount   BigInt?
+  currency String? @db.VarChar(3)
+
+  eventDate DateTime? @map("event_date") @db.Date
+
+  delayDays Int? @map("delay_days")
+
+  /// Type-specific inputs (e.g. which commitment changes).
+  parameters Json?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  scenario Scenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+
+  @@index([scenarioId])
+  @@map("scenario_events")
+}
+
+/// Outcome of simulating a scenario, with the baseline comparison and the
+/// assumptions used (in `resultData`).
+model ScenarioResult {
+  id String @id @default(uuid()) @db.Uuid
+
+  scenarioId String @map("scenario_id") @db.Uuid
+
+  baselineMinimumBalance BigInt @map("baseline_minimum_balance")
+  scenarioMinimumBalance BigInt @map("scenario_minimum_balance")
+
+  difference BigInt
+
+  safetyBufferBreached Boolean @map("safety_buffer_breached")
+
+  resultData Json @map("result_data")
+
+  calculatedAt DateTime @default(now()) @map("calculated_at") @db.Timestamptz(3)
+
+  scenario Scenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+
+  @@index([scenarioId, calculatedAt])
+  @@map("scenario_results")
 }
