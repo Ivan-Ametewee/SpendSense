@@ -352,3 +352,58 @@ describe('PATCH /api/v1/expected-income/:id (Task 3.2.5)', () => {
     expect(now.amount).toBe(500000n);
   });
 });
+
+describe('POST /api/v1/expected-income/:id/cancel (Task 3.2.6)', () => {
+  const cancel = (u: User, id: string) =>
+    as(u, http().post(`/api/v1/expected-income/${id}/cancel`)).send({});
+  const create = async (u: User) =>
+    (
+      await expect_(u, { amount: '500000', expectedDate: '2027-01-25' }).expect(
+        201,
+      )
+    ).body.data;
+
+  it('marks open expected income CANCELLED and keeps the record', async () => {
+    const me = await userWithProfile();
+    const e = await create(me);
+    const res = await cancel(me, e.id).expect(200);
+    expect(res.body.data).toMatchObject({
+      id: e.id,
+      status: 'CANCELLED',
+      amount: '500000',
+    });
+    expect(await ctx.prisma.expectedIncome.count({ where: { id: e.id } })).toBe(
+      1,
+    );
+  });
+
+  it('is idempotent', async () => {
+    const me = await userWithProfile();
+    const e = await create(me);
+    await cancel(me, e.id).expect(200);
+    const again = await cancel(me, e.id).expect(200);
+    expect(again.body.data.status).toBe('CANCELLED');
+  });
+
+  it('cannot cancel income that was already received (409)', async () => {
+    const me = await userWithProfile();
+    const e = await create(me);
+    await ctx.prisma.expectedIncome.update({
+      where: { id: e.id },
+      data: { status: 'RECEIVED' },
+    });
+    const res = await cancel(me, e.id).expect(409);
+    expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
+  });
+
+  it("cannot cancel another user's expected income (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = await create(other);
+    await cancel(me, theirs.id).expect(404);
+    const now = await ctx.prisma.expectedIncome.findUniqueOrThrow({
+      where: { id: theirs.id },
+    });
+    expect(now.status).toBe('EXPECTED');
+  });
+});

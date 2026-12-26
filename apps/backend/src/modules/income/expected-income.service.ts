@@ -93,6 +93,32 @@ export class ExpectedIncomeService {
     );
   }
 
+  /**
+   * Cancels open expected income: it stays on record as CANCELLED and stops
+   * counting towards forecasts. Repeating the call is harmless.
+   */
+  async cancel(
+    userId: string,
+    expectedIncomeId: string,
+  ): Promise<ExpectedIncomeView> {
+    const current = await this.owned(userId, expectedIncomeId);
+    if (current.status !== 'CANCELLED') {
+      const { count } = await this.prisma.expectedIncome.updateMany({
+        where: { id: current.id, userId, status: { in: OPEN_STATUSES } },
+        data: { status: 'CANCELLED' },
+      });
+      if (count !== 1) {
+        const now = await this.owned(userId, expectedIncomeId);
+        if (now.status !== 'CANCELLED') throw closed();
+      }
+    }
+    return toExpectedIncomeView(
+      await this.prisma.expectedIncome.findUniqueOrThrow({
+        where: { id: current.id },
+      }),
+    );
+  }
+
   private async owned(userId: string, expectedIncomeId: string) {
     const record = await this.prisma.expectedIncome.findFirst({
       where: { id: expectedIncomeId, userId },

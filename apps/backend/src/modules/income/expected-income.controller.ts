@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
@@ -25,5 +25,15 @@ export class ExpectedIncomeController {
     @Body() body: UpdateExpectedIncomeDto,
   ) {
     return ok(await this.expectedIncome.update(userId, expectedIncomeId, body));
+  }
+
+  /** Keeps the record as CANCELLED (no deletion). */
+  @Post(':expectedIncomeId/cancel')
+  @HttpCode(200)
+  async cancel(
+    @CurrentUserId() userId: string,
+    @Param('expectedIncomeId', ParseIdPipe) expectedIncomeId: string,
+  ) {
+    return ok(await this.expectedIncome.cancel(userId, expectedIncomeId));
   }
 }
