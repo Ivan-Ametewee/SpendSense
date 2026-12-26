@@ -3,6 +3,7 @@ import {
   forecastDays,
   forecastInputFromSnapshot,
   lowestBalance,
+  negativeBalance,
   openingBalance,
   projectBalances,
   selectExpenses,
@@ -250,5 +251,18 @@ describe('lowestBalance (5.3.6)', () => {
 
   it('needs at least one day', () => {
     expect(() => lowestBalance([])).toThrow(RangeError);
+  });
+});
+
+describe('negativeBalance (5.3.7)', () => {
+  it('reports the first negative day and the deepest shortfall', () => {
+    expect(negativeBalance(pointsOf(100n, -10n, 50n, -60n))).toEqual({
+      date: D('2027-01-02'),
+      amount: 60n,
+    });
+  });
+
+  it('zero is not negative', () => {
+    expect(negativeBalance(pointsOf(100n, 0n, 0n))).toBeNull();
   });
 });

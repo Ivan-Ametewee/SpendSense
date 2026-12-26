@@ -225,3 +225,34 @@ export function lowestBalance(points: readonly ForecastPointResult[]): {
   }
   return { balance: lowest.projectedBalance, date: lowest.date };
 }
+
+/** When and how far the projection first falls below a threshold. */
+export interface ThresholdBreach {
+  /** First day the end-of-day balance is below the threshold. */
+  date: Date;
+  /** How far below the threshold the lowest point goes. */
+  amount: bigint;
+}
+
+/** First breach of `threshold` (balance strictly below it), or null. */
+export function firstBelow(
+  points: readonly ForecastPointResult[],
+  threshold: bigint,
+): ThresholdBreach | null {
+  const first = points.find((p) => p.projectedBalance < threshold);
+  if (!first) return null;
+  return {
+    date: first.date,
+    amount: threshold - lowestBalance(points).balance,
+  };
+}
+
+/**
+ * Negative balance detection (Task 5.3.7): the first day the projected
+ * balance goes below zero, and how far below zero it gets.
+ */
+export function negativeBalance(
+  points: readonly ForecastPointResult[],
+): ThresholdBreach | null {
+  return firstBelow(points, 0n);
+}
