@@ -140,6 +140,7 @@ model User {
   expectedIncome  ExpectedIncome[]
   commitments     FinancialCommitment[]
   scheduledEvents ScheduledEvent[]
+  savingsGoals    SavingsGoal[]
 
   @@map("users")
 }
@@ -318,14 +319,15 @@ model Transaction {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user         User                 @relation(fields: [userId], references: [id])
-  account      Account              @relation(fields: [accountId], references: [id])
-  category     TransactionCategory? @relation(fields: [categoryId], references: [id])
-  reversedBy   Transaction?         @relation("TransactionReversal", fields: [reversedById], references: [id])
-  reversalOf   Transaction?         @relation("TransactionReversal")
-  journalEntry JournalEntry?
+  user                 User                  @relation(fields: [userId], references: [id])
+  account              Account               @relation(fields: [accountId], references: [id])
+  category             TransactionCategory?  @relation(fields: [categoryId], references: [id])
+  reversedBy           Transaction?          @relation("TransactionReversal", fields: [reversedById], references: [id])
+  reversalOf           Transaction?          @relation("TransactionReversal")
+  journalEntry         JournalEntry?
   /// Scheduled occurrence this transaction settled, if any.
-  settledEvent ScheduledEvent?
+  settledEvent         ScheduledEvent?
+  savingsContributions SavingsContribution[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, transactionDate(sort: Desc)])
@@ -490,4 +492,54 @@ model ScheduledEvent {
   @@index([userId, dueDate])
   @@index([userId, status])
   @@map("scheduled_events")
+}
+
+// ---------------------------------------------------------------------------
+// Savings
+// ---------------------------------------------------------------------------
+
+/// A savings target. A planning object, not an accounting account: moving
+/// money into savings is recorded as a transfer between the user's accounts.
+model SavingsGoal {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  name String
+
+  targetAmount BigInt @map("target_amount")
+  currency     String @db.VarChar(3)
+
+  targetDate DateTime? @map("target_date") @db.Date
+
+  status String @default("ACTIVE")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User                  @relation(fields: [userId], references: [id])
+  contributions SavingsContribution[]
+
+  @@index([userId, status])
+  @@map("savings_goals")
+}
+
+/// Money put towards a goal, optionally linked to the transfer transaction.
+model SavingsContribution {
+  id String @id @default(uuid()) @db.Uuid
+
+  savingsGoalId String @map("savings_goal_id") @db.Uuid
+
+  amount   BigInt
+  currency String @db.VarChar(3)
+
+  transactionId String?  @map("transaction_id") @db.Uuid
+  contributedAt DateTime @map("contributed_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  savingsGoal SavingsGoal  @relation(fields: [savingsGoalId], references: [id])
+  transaction Transaction? @relation(fields: [transactionId], references: [id])
+
+  @@index([savingsGoalId, contributedAt])
+  @@map("savings_contributions")
 }
