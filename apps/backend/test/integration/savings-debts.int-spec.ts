@@ -73,3 +73,81 @@ describe('SavingsGoal', () => {
       ).rejects.toThrow();
     }));
 });
+
+describe('Debt', () => {
+  it.each(['MONEY_OWED', 'MONEY_LENT'] as const)(
+    'records %s with an outstanding principal',
+    (type) =>
+      withRollback(prisma, async (tx) => {
+        const user = await createUser(tx);
+        const debt = await tx.debt.create({
+          data: {
+            userId: user.id,
+            name: type === 'MONEY_OWED' ? 'Loan from Kofi' : 'Lent to Ama',
+            type,
+            principalAmount: 200_000n,
+            outstandingAmount: 150_000n,
+            currency: 'GHS',
+            interestRate: '12.5',
+          },
+        });
+        expect(debt).toMatchObject({
+          type,
+          status: 'ACTIVE',
+          principalAmount: 200_000n,
+          outstandingAmount: 150_000n,
+        });
+        expect(debt.interestRate?.toString()).toBe('12.5');
+      }),
+  );
+
+  it('records payments against the debt', () =>
+    withRollback(prisma, async (tx) => {
+      const user = await createUser(tx);
+      const debt = await tx.debt.create({
+        data: {
+          userId: user.id,
+          name: 'Phone',
+          type: 'MONEY_OWED',
+          principalAmount: 100_000n,
+          outstandingAmount: 100_000n,
+          currency: 'GHS',
+          dueDate: new Date('2027-03-01'),
+        },
+      });
+      const payment = await createTransaction(tx, user.id, {
+        amount: 25_000n,
+      });
+      await tx.debtPayment.create({
+        data: {
+          debtId: debt.id,
+          amount: 25_000n,
+          currency: 'GHS',
+          transactionId: payment.id,
+          paymentDate: new Date(),
+        },
+      });
+      const found = await tx.debt.findUniqueOrThrow({
+        where: { id: debt.id },
+        include: { payments: true },
+      });
+      expect(found.payments.map((p) => p.amount)).toEqual([25_000n]);
+    }));
+
+  it('rejects a negative outstanding amount', () =>
+    withRollback(prisma, async (tx) => {
+      const user = await createUser(tx);
+      await expect(
+        tx.debt.create({
+          data: {
+            userId: user.id,
+            name: 'Bad',
+            type: 'MONEY_OWED',
+            principalAmount: 100n,
+            outstandingAmount: -1n,
+            currency: 'GHS',
+          },
+        }),
+      ).rejects.toThrow();
+    }));
+});

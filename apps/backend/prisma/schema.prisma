@@ -116,6 +116,20 @@ enum CommitmentStatus {
   CANCELLED
 }
 
+enum DebtType {
+  /// The user owes another party.
+  MONEY_OWED
+  /// Another party owes the user.
+  MONEY_LENT
+}
+
+enum DebtStatus {
+  ACTIVE
+  PARTIALLY_PAID
+  SETTLED
+  CANCELLED
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -141,6 +155,7 @@ model User {
   commitments     FinancialCommitment[]
   scheduledEvents ScheduledEvent[]
   savingsGoals    SavingsGoal[]
+  debts           Debt[]
 
   @@map("users")
 }
@@ -328,6 +343,7 @@ model Transaction {
   /// Scheduled occurrence this transaction settled, if any.
   settledEvent         ScheduledEvent?
   savingsContributions SavingsContribution[]
+  debtPayments         DebtPayment[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, transactionDate(sort: Desc)])
@@ -542,4 +558,62 @@ model SavingsContribution {
 
   @@index([savingsGoalId, contributedAt])
   @@map("savings_contributions")
+}
+
+// ---------------------------------------------------------------------------
+// Debts
+// ---------------------------------------------------------------------------
+
+/// Money the user owes (MONEY_OWED) or is owed (MONEY_LENT). The
+/// outstanding amount is reconciled with actual payment transactions and is
+/// never treated as available cash.
+model Debt {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  name String
+  type DebtType
+
+  principalAmount   BigInt @map("principal_amount")
+  outstandingAmount BigInt @map("outstanding_amount")
+
+  currency String @db.VarChar(3)
+
+  dueDate DateTime? @map("due_date") @db.Date
+
+  status DebtStatus @default(ACTIVE)
+
+  /// Annual rate as a percentage (e.g. 12.5000).
+  interestRate Decimal? @map("interest_rate") @db.Decimal(8, 4)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User          @relation(fields: [userId], references: [id])
+  payments DebtPayment[]
+
+  @@index([userId, status])
+  @@map("debts")
+}
+
+/// A repayment towards a debt, optionally linked to its transaction.
+model DebtPayment {
+  id String @id @default(uuid()) @db.Uuid
+
+  debtId String @map("debt_id") @db.Uuid
+
+  amount   BigInt
+  currency String @db.VarChar(3)
+
+  transactionId String? @map("transaction_id") @db.Uuid
+
+  paymentDate DateTime @map("payment_date") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  debt        Debt         @relation(fields: [debtId], references: [id])
+  transaction Transaction? @relation(fields: [transactionId], references: [id])
+
+  @@index([debtId, paymentDate])
+  @@map("debt_payments")
 }
