@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.validation.js';
+import { PrismaModule } from './infrastructure/database/prisma.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 
 @Module({
@@ -12,6 +13,7 @@ import { HealthModule } from './modules/health/health.module.js';
       envFilePath: [`.env.${process.env.NODE_ENV ?? 'development'}`, '.env'],
       validate: validateEnv,
     }),
+    PrismaModule,
     HealthModule,
   ],
 })

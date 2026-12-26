@@ -4,6 +4,8 @@ import { configureApp } from './app.setup.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  // Run onModuleDestroy hooks (e.g. Prisma disconnect) on SIGTERM/SIGINT.
+  app.enableShutdownHooks();
   configureApp(app);
   await app.listen(process.env.PORT ?? 3000);
 }

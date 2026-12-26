@@ -42,4 +42,4 @@ Thumbs.db
 *.log
 
 # Prisma generated client
-/apps/backend/generated/
+/apps/backend/src/generated/
