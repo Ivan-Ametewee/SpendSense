@@ -423,6 +423,8 @@ model Transaction {
   settledEvent           ScheduledEvent?
   /// Expected income this transaction confirmed as received, if any.
   receivedExpectedIncome ExpectedIncome?       @relation("ExpectedIncomeReceipt")
+  /// Debt whose opening posting this transaction is, if any.
+  openedDebt             Debt?                 @relation("DebtOpening")
   savingsContributions   SavingsContribution[]
   debtPayments           DebtPayment[]
 
@@ -677,11 +679,16 @@ model Debt {
   /// Annual rate as a percentage (e.g. 12.5000).
   interestRate Decimal? @map("interest_rate") @db.Decimal(8, 4)
 
+  /// The posting made when the money moved at creation (loan received or
+  /// money lent from an account). Null for a debt that predates the books.
+  openingTransactionId String? @unique @map("opening_transaction_id") @db.Uuid
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user     User          @relation(fields: [userId], references: [id])
-  payments DebtPayment[]
+  user               User          @relation(fields: [userId], references: [id])
+  payments           DebtPayment[]
+  openingTransaction Transaction?  @relation("DebtOpening", fields: [openingTransactionId], references: [id], onDelete: Restrict)
 
   @@index([userId, status])
   @@map("debts")

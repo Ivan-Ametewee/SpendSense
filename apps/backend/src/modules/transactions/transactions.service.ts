@@ -53,6 +53,15 @@ export interface CorrectionView extends ReversalView {
   replacement: TransactionView;
 }
 
+/** One line of an adjustment, by ledger role (see recordAdjustmentWithin). */
+export interface Posting {
+  /** The transaction's own account, or a system account code. */
+  ledger:
+    'ACCOUNT' | (typeof SystemAccountCode)[keyof typeof SystemAccountCode];
+  side: 'DEBIT' | 'CREDIT';
+  amount: bigint;
+}
+
 export interface TransferView {
   transferGroupId: string;
   transactionId: string;
@@ -162,6 +171,66 @@ export class TransactionsService {
       },
     });
     await this.postEntry(tx, userId, transaction.id, lines, input);
+    return toTransactionView(transaction);
+  }
+
+  /**
+   * Records and posts an ADJUSTMENT on one of the user's accounts with the
+   * given lines, inside the caller's database transaction (for workflows
+   * whose accounting is neither plain income nor expense, such as debts).
+   * Each line names its ledger by role: the account itself, or a system
+   * account code. The entry must balance, as always.
+   */
+  async recordAdjustmentWithin(
+    tx: DbClient,
+    userId: string,
+    input: {
+      accountId: string;
+      amount: bigint;
+      currency: string;
+      description: string;
+      transactionDate: Date;
+    },
+    postings: readonly Posting[],
+  ): Promise<TransactionView> {
+    const account = await this.usableAccount(
+      tx,
+      userId,
+      input.accountId,
+      input.currency,
+      'accountId',
+    );
+    const lines: RawJournalLine[] = [];
+    for (const p of postings) {
+      const ledgerAccountId =
+        p.ledger === 'ACCOUNT'
+          ? account.ledgerId
+          : await this.systemLedger(tx, userId, p.ledger, input.currency);
+      const amount = p.amount.toString();
+      lines.push(
+        p.side === 'DEBIT'
+          ? { ledgerAccountId, debitAmount: amount, currency: input.currency }
+          : { ledgerAccountId, creditAmount: amount, currency: input.currency },
+      );
+    }
+    const transaction = await tx.transaction.create({
+      data: {
+        userId,
+        accountId: account.id,
+        type: 'ADJUSTMENT',
+        status: 'POSTED',
+        source: 'MANUAL',
+        amount: input.amount,
+        currency: input.currency,
+        description: input.description,
+        transactionDate: input.transactionDate,
+      },
+    });
+    await this.postEntry(tx, userId, transaction.id, lines, {
+      currency: input.currency,
+      description: input.description,
+      transactionDate: input.transactionDate.toISOString(),
+    });
     return toTransactionView(transaction);
   }
 
