@@ -165,3 +165,112 @@ describe('GET /api/v1/income (Task 3.2.3)', () => {
     ).expect(400);
   });
 });
+
+const expect_ = (u: User, body: object) =>
+  as(u, http().post('/api/v1/expected-income')).send({
+    currency: 'GHS',
+    ...body,
+  });
+
+describe('POST /api/v1/expected-income (Task 3.2.4)', () => {
+  it('records expected income for a source without touching balances', async () => {
+    const me = await userWithProfile();
+    const job = (
+      await createSource(me, {
+        name: 'Job',
+        frequency: 'MONTHLY',
+        expectedAmount: '500000',
+      }).expect(201)
+    ).body.data;
+    const res = await expect_(me, {
+      incomeSourceId: job.id,
+      amount: '500000',
+      expectedDate: '2027-01-25',
+      confidence: 'HIGH',
+      notes: ' Expected monthly salary ',
+    }).expect(201);
+    expect(res.body.data).toEqual({
+      id: expect.any(String),
+      incomeSourceId: job.id,
+      amount: '500000',
+      currency: 'GHS',
+      expectedDate: '2027-01-25',
+      confidence: 'HIGH',
+      status: 'EXPECTED',
+      notes: 'Expected monthly salary',
+      receivedAt: null,
+      createdAt: expect.any(String),
+    });
+    expect(
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+    ).toBe(0);
+    expect(
+      await ctx.prisma.journalEntry.count({ where: { userId: me.id } }),
+    ).toBe(0);
+  });
+
+  it('allows one-off expected income without a source (default MEDIUM confidence)', async () => {
+    const me = await userWithProfile();
+    const res = await expect_(me, {
+      amount: '20000',
+      expectedDate: '2027-02-01',
+    }).expect(201);
+    expect(res.body.data).toMatchObject({
+      incomeSourceId: null,
+      confidence: 'MEDIUM',
+    });
+  });
+
+  it("refuses another user's source (404) and archived sources (422)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = (
+      await createSource(other, {
+        name: 'Theirs',
+        frequency: 'MONTHLY',
+      }).expect(201)
+    ).body.data;
+    await expect_(me, {
+      incomeSourceId: theirs.id,
+      amount: '1',
+      expectedDate: '2027-01-01',
+    }).expect(404);
+    const mine = (
+      await createSource(me, { name: 'Old', frequency: 'MONTHLY' }).expect(201)
+    ).body.data;
+    await ctx.prisma.incomeSource.update({
+      where: { id: mine.id },
+      data: { isActive: false },
+    });
+    await expect_(me, {
+      incomeSourceId: mine.id,
+      amount: '1',
+      expectedDate: '2027-01-01',
+    }).expect(422);
+  });
+
+  it.each([
+    ['an impossible date', { amount: '1', expectedDate: '2027-02-30' }],
+    [
+      'a timestamp instead of a date',
+      { amount: '1', expectedDate: '2027-01-25T09:00:00Z' },
+    ],
+    ['a zero amount', { amount: '0', expectedDate: '2027-01-25' }],
+    [
+      'an unknown confidence',
+      { amount: '1', expectedDate: '2027-01-25', confidence: 'SURE' },
+    ],
+    [
+      'a status',
+      { amount: '1', expectedDate: '2027-01-25', status: 'RECEIVED' },
+    ],
+  ])('rejects %s (400)', async (_label, body) => {
+    const me = await userWithProfile();
+    await expect_(me, body).expect(400);
+  });
+
+  it('requires a profile (404)', async () => {
+    const me = await ctx.newUser();
+    await expect_(me, { amount: '1', expectedDate: '2027-01-25' }).expect(404);
+  });
+});
