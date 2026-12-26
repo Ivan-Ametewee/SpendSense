@@ -4,12 +4,14 @@ import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { assertSupportedCurrency } from '../../common/money/currencies.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import type { DebtStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
 import { openingPostings } from './domain/debt-postings.js';
 import { toDebtView, type DebtView } from './debt.view.js';
 import type { CreateDebtDto } from './dto/create-debt.dto.js';
 import type { ListDebtsQuery } from './dto/list-debts.query.js';
+import type { UpdateDebtDto } from './dto/update-debt.dto.js';
 
 /**
  * Debts: money the user owes (MONEY_OWED) or is owed (MONEY_LENT). Cash
@@ -98,6 +100,30 @@ export class DebtsService {
     return toDebtView(await this.owned(userId, debtId));
   }
 
+  /** Edits an open debt's details; settled or cancelled debts are closed. */
+  async update(
+    userId: string,
+    debtId: string,
+    input: UpdateDebtDto,
+  ): Promise<DebtView> {
+    const current = await this.owned(userId, debtId);
+    const { count } = await this.prisma.debt.updateMany({
+      where: { id: current.id, userId, status: { in: OPEN_STATUSES } },
+      data: {
+        name: input.name,
+        dueDate:
+          input.dueDate === undefined
+            ? undefined
+            : input.dueDate === null
+              ? null
+              : parseDateOnly(input.dueDate),
+        interestRate: input.interestRate,
+      },
+    });
+    if (count !== 1) throw closed();
+    return this.get(userId, current.id);
+  }
+
   protected async owned(userId: string, debtId: string) {
     const debt = await this.prisma.debt.findFirst({
       where: { id: debtId, userId },
@@ -111,4 +137,18 @@ export class DebtsService {
     }
     return debt;
   }
+}
+
+/** Debts with money still to settle. */
+export const OPEN_STATUSES = [
+  'ACTIVE',
+  'PARTIALLY_PAID',
+] as const satisfies DebtStatus[];
+
+export function closed() {
+  return new AppException(
+    ErrorCode.INVALID_FINANCIAL_STATE,
+    'This debt has been settled or cancelled.',
+    HttpStatus.CONFLICT,
+  );
 }

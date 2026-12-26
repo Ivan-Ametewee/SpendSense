@@ -227,3 +227,74 @@ describe('GET /api/v1/debts (Task 3.5.2)', () => {
     await as(me, http().get('/api/v1/debts/not-a-uuid')).expect(404);
   }, 60_000);
 });
+
+describe('PATCH /api/v1/debts/:id (Task 3.5.3)', () => {
+  const patch = (u: User, id: string, body: object) =>
+    as(u, http().patch(`/api/v1/debts/${id}`)).send(body);
+
+  it('updates the name, due date and interest rate', async () => {
+    const me = await userWithProfile();
+    const d = (
+      await createDebt(me, {
+        dueDate: '2027-06-30',
+        interestRate: '10',
+      }).expect(201)
+    ).body.data;
+    const res = await patch(me, d.id, {
+      name: 'Bank loan',
+      dueDate: '2027-12-31',
+      interestRate: '9.75',
+    }).expect(200);
+    expect(res.body.data).toMatchObject({
+      name: 'Bank loan',
+      dueDate: '2027-12-31',
+      interestRate: '9.75',
+      principalAmount: '200000',
+      outstandingAmount: '200000',
+    });
+    const cleared = await patch(me, d.id, {
+      dueDate: null,
+      interestRate: null,
+    }).expect(200);
+    expect(cleared.body.data).toMatchObject({
+      dueDate: null,
+      interestRate: null,
+      name: 'Bank loan',
+    });
+  });
+
+  it.each([
+    ['the principal', { principalAmount: '1' }],
+    ['the outstanding amount', { outstandingAmount: '1' }],
+    ['the type', { type: 'MONEY_LENT' }],
+    ['the currency', { currency: 'USD' }],
+    ['the status', { status: 'SETTLED' }],
+    ['an impossible date', { dueDate: '2027-02-30' }],
+  ])('rejects %s (400)', async (_label, body) => {
+    const me = await userWithProfile();
+    const d = (await createDebt(me, {}).expect(201)).body.data;
+    await patch(me, d.id, body).expect(400);
+  });
+
+  it('refuses to edit a settled debt (409)', async () => {
+    const me = await userWithProfile();
+    const d = (await createDebt(me, {}).expect(201)).body.data;
+    await ctx.prisma.debt.update({
+      where: { id: d.id },
+      data: { status: 'SETTLED', outstandingAmount: 0n },
+    });
+    const res = await patch(me, d.id, { name: 'X' }).expect(409);
+    expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
+  });
+
+  it("cannot edit another user's debt (404)", async () => {
+    const me = await userWithProfile();
+    const other = await userWithProfile();
+    const theirs = (await createDebt(other, {}).expect(201)).body.data;
+    await patch(me, theirs.id, { name: 'Mine' }).expect(404);
+    const now = await ctx.prisma.debt.findUniqueOrThrow({
+      where: { id: theirs.id },
+    });
+    expect(now.name).toBe('Personal Loan');
+  });
+});
