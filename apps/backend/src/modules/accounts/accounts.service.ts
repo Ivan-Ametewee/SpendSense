@@ -11,6 +11,12 @@ import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import type { ListAccountsQuery } from './dto/list-accounts.query.js';
+import type { AccountHistoryQuery } from './dto/account-history.query.js';
+import {
+  decodeCursor,
+  DEFAULT_PAGE_SIZE,
+  toPage,
+} from '../../common/http/pagination.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
 
 export interface AccountView {
@@ -21,6 +27,21 @@ export interface AccountView {
   /** Minor units, serialized as a string. */
   openingBalance: string;
   isActive: boolean;
+}
+
+export interface AccountTransactionView {
+  id: string;
+  type: string;
+  status: string;
+  source: string;
+  /** Minor units, serialized as a string. */
+  amount: string;
+  currency: string;
+  description: string | null;
+  categoryId: string | null;
+  transferGroupId: string | null;
+  transactionDate: Date;
+  createdAt: Date;
 }
 
 export interface AccountWithBalanceView extends AccountView {
@@ -170,6 +191,42 @@ export class AccountsService {
     return view!;
   }
 
+  /**
+   * Transactions recorded against one of the user's accounts, by transaction
+   * date (ties broken by id), newest first unless `order=asc`.
+   */
+  async history(userId: string, accountId: string, query: AccountHistoryQuery) {
+    const owned = await this.prisma.account.findFirst({
+      where: { id: accountId, userId },
+      select: { id: true },
+    });
+    if (!owned) throw notFound();
+
+    const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+    const dir = query.order ?? 'desc';
+    const cmp = dir === 'desc' ? 'lt' : 'gt';
+    const after = query.cursor ? decodeCursor(query.cursor) : null;
+    const rows = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        accountId,
+        ...(after && {
+          OR: [
+            { transactionDate: { [cmp]: after.at } },
+            { transactionDate: after.at, id: { [cmp]: after.id } },
+          ],
+        }),
+      },
+      orderBy: [{ transactionDate: dir }, { id: dir }],
+      take: limit + 1,
+    });
+    const page = toPage(rows, limit, (t) => ({
+      at: t.transactionDate,
+      id: t.id,
+    }));
+    return { ...page, data: page.data.map(toTransactionView) };
+  }
+
   private async withBalances(
     userId: string,
     accounts: (AccountRow & { ledgerAccount: { id: string } | null })[],
@@ -231,6 +288,24 @@ function assertSupportedCurrency(currency: string) {
       [{ field: 'currency', message: 'Supported currencies: GHS.' }],
     );
   }
+}
+
+function toTransactionView(
+  t: Prisma.TransactionGetPayload<object>,
+): AccountTransactionView {
+  return {
+    id: t.id,
+    type: t.type,
+    status: t.status,
+    source: t.source,
+    amount: t.amount.toString(),
+    currency: t.currency,
+    description: t.description,
+    categoryId: t.categoryId,
+    transferGroupId: t.transferGroupId,
+    transactionDate: t.transactionDate,
+    createdAt: t.createdAt,
+  };
 }
 
 export function toView(a: AccountRow): AccountView {

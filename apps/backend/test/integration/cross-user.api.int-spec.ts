@@ -122,4 +122,11 @@ describe('Cross-user access', () => {
     expect([account.name, account.isActive]).toEqual(["Bob's wallet", true]);
     expect([ledger.name, ledger.isActive]).toEqual(["Bob's wallet", true]);
   });
+
+  it("cannot read another user's account history", async () => {
+    const id = await bobAccountId();
+    await asAlice(
+      request(server()).get(`/api/v1/accounts/${id}/transactions`),
+    ).expect(404);
+  });
 });

@@ -509,3 +509,117 @@ describe('Account balance', () => {
     ]);
   });
 });
+
+describe('GET /api/v1/accounts/:accountId/transactions', () => {
+  async function accountWithHistory() {
+    const me = await userWithProfile();
+    const make = async (name: string) =>
+      (
+        await createAccount(me.token, {
+          name,
+          accountType: 'CASH',
+          currency: 'GHS',
+        }).expect(201)
+      ).body.data.id as string;
+    const accountId = await make('Wallet');
+    const otherAccountId = await make('Other');
+    // Two share a timestamp to exercise the id tie-breaker.
+    const dates = [
+      '2026-12-01T08:00:00Z',
+      '2026-12-03T08:00:00Z',
+      '2026-12-03T08:00:00Z',
+      '2026-12-05T08:00:00Z',
+      '2026-12-02T08:00:00Z',
+    ];
+    for (const [i, d] of dates.entries()) {
+      await ctx.prisma.transaction.create({
+        data: {
+          userId: me.id,
+          accountId,
+          type: 'EXPENSE',
+          amount: BigInt(100 * (i + 1)),
+          currency: 'GHS',
+          transactionDate: new Date(d),
+        },
+      });
+    }
+    await ctx.prisma.transaction.create({
+      data: {
+        userId: me.id,
+        accountId: otherAccountId,
+        type: 'EXPENSE',
+        amount: 1n,
+        currency: 'GHS',
+        transactionDate: new Date('2026-12-04T08:00:00Z'),
+      },
+    });
+    return { me, accountId };
+  }
+  const history = (token: string, id: string, query = '') =>
+    http()
+      .get(`/api/v1/accounts/${id}/transactions${query}`)
+      .set('Authorization', `Bearer ${token}`);
+
+  type Row = { id: string; transactionDate: string };
+  const key = (r: Row) => `${r.transactionDate}|${r.id}`;
+
+  it('lists only this account, newest first by default', async () => {
+    const { me, accountId } = await accountWithHistory();
+    const res = await history(me.token, accountId).expect(200);
+    const rows: Row[] = res.body.data;
+    expect(rows).toHaveLength(5);
+    expect(rows.map(key)).toEqual(rows.map(key).sort().reverse());
+    expect(res.body.pagination).toEqual({
+      limit: 20,
+      hasMore: false,
+      nextCursor: null,
+    });
+    expect(res.body.data[0]).toMatchObject({
+      type: 'EXPENSE',
+      amount: '400',
+      currency: 'GHS',
+      transactionDate: '2026-12-05T08:00:00.000Z',
+    });
+  });
+
+  it('supports chronological order', async () => {
+    const { me, accountId } = await accountWithHistory();
+    const rows: Row[] = (
+      await history(me.token, accountId, '?order=asc').expect(200)
+    ).body.data;
+    expect(rows.map(key)).toEqual(rows.map(key).sort());
+  });
+
+  it.each(['desc', 'asc'])(
+    'pages through every row exactly once (%s)',
+    async (order) => {
+      const { me, accountId } = await accountWithHistory();
+      const all = (
+        await history(me.token, accountId, `?order=${order}`).expect(200)
+      ).body.data.map((r: Row) => r.id);
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const q: string = `?order=${order}&limit=2${cursor ? `&cursor=${cursor}` : ''}`;
+        const res = await history(me.token, accountId, q).expect(200);
+        expect(res.body.data.length).toBeLessThanOrEqual(2);
+        seen.push(...res.body.data.map((r: Row) => r.id));
+        cursor = res.body.pagination.nextCursor;
+      } while (cursor);
+      expect(seen).toEqual(all);
+    },
+  );
+
+  it.each(['?limit=0', '?limit=101', '?order=up', '?cursor=bogus'])(
+    'rejects %s (400)',
+    async (query) => {
+      const { me, accountId } = await accountWithHistory();
+      await history(me.token, accountId, query).expect(400);
+    },
+  );
+
+  it('answers 404 for an unknown account', async () => {
+    const me = await userWithProfile();
+    await history(me.token, crypto.randomUUID()).expect(404);
+  });
+});

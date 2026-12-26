@@ -9,10 +9,12 @@ import {
 } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
+import { paginated } from '../../common/http/pagination.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { AccountsService } from './accounts.service.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { ListAccountsQuery } from './dto/list-accounts.query.js';
+import { AccountHistoryQuery } from './dto/account-history.query.js';
 import { UpdateAccountDto } from './dto/update-account.dto.js';
 
 @Controller('accounts')
@@ -50,5 +52,14 @@ export class AccountsController {
     @Body() body: UpdateAccountDto,
   ) {
     return ok(await this.accounts.update(userId, accountId, body));
+  }
+
+  @Get(':accountId/transactions')
+  async history(
+    @CurrentUserId() userId: string,
+    @Param('accountId', ParseIdPipe) accountId: string,
+    @Query() query: AccountHistoryQuery,
+  ) {
+    return paginated(await this.accounts.history(userId, accountId, query));
   }
 }
