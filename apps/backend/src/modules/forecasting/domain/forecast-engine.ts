@@ -12,6 +12,7 @@ import type {
   ForecastHorizon,
   ForecastInput,
 } from './forecast-input.js';
+import type { ForecastPointResult } from './forecast-output.js';
 
 const DAY_MS = 86_400_000;
 
@@ -173,4 +174,39 @@ export function selectExpenses(
         ? 'PLANNED_EXPENSES_EXCLUDED'
         : null,
   );
+}
+
+/**
+ * End-of-day projected balances (Task 5.3.5): B(t) = B(t-1) + I(t) - E(t),
+ * starting from the opening balance, one point per projected day, each
+ * listing the events applied that day.
+ */
+export function projectBalances(
+  input: ForecastInput,
+  events: readonly ForecastEvent[],
+): ForecastPointResult[] {
+  const byDay = new Map<number, ForecastEvent[]>();
+  for (const e of events) {
+    const list = byDay.get(e.date.getTime()) ?? [];
+    list.push(e);
+    byDay.set(e.date.getTime(), list);
+  }
+  let balance = input.openingBalance;
+  return forecastDays(input.startDate, input.horizonDays).map((date) => {
+    const applied = byDay.get(date.getTime()) ?? [];
+    let inflow = 0n;
+    let outflow = 0n;
+    for (const e of applied) {
+      if (e.direction === 'INFLOW') inflow += e.amount;
+      else outflow += e.amount;
+    }
+    balance += inflow - outflow;
+    return {
+      date,
+      projectedInflow: inflow,
+      projectedOutflow: outflow,
+      projectedBalance: balance,
+      events: applied,
+    };
+  });
 }

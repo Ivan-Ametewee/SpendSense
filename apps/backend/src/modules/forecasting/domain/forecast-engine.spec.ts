@@ -3,6 +3,7 @@ import {
   forecastDays,
   forecastInputFromSnapshot,
   openingBalance,
+  projectBalances,
   selectExpenses,
   selectIncome,
 } from './forecast-engine.js';
@@ -181,5 +182,46 @@ describe('selectExpenses (5.3.4)', () => {
     expect(r.excluded.map((x) => [x.event.amount, x.reason])).toEqual([
       [2n, 'PLANNED_EXPENSES_EXCLUDED'],
     ]);
+  });
+});
+
+describe('projectBalances (5.3.5)', () => {
+  it('carries the balance forward day by day (architecture §10.3 example)', () => {
+    const input = { ...inputWith([]), openingBalance: 250_000n };
+    const out = (amount: bigint, date: string) =>
+      ev({ amount, direction: 'OUTFLOW', type: 'COMMITMENT', date: D(date) });
+    const points = projectBalances(input, [
+      out(100_000n, '2027-01-02'), // rent
+      out(20_000n, '2027-01-02'), // electricity
+      ev({ amount: 150_000n, date: D('2027-01-04') }), // income
+      out(30_000n, '2027-01-05'), // transport
+    ]);
+    expect(points).toHaveLength(7);
+    expect(
+      points.map((p) => [
+        p.projectedInflow,
+        p.projectedOutflow,
+        p.projectedBalance,
+      ]),
+    ).toEqual([
+      [0n, 0n, 250_000n],
+      [0n, 120_000n, 130_000n],
+      [0n, 0n, 130_000n],
+      [150_000n, 0n, 280_000n],
+      [0n, 30_000n, 250_000n],
+      [0n, 0n, 250_000n],
+      [0n, 0n, 250_000n],
+    ]);
+    expect(points[1].events).toHaveLength(2);
+  });
+
+  it('with no events, every day keeps the opening balance', () => {
+    const points = projectBalances(
+      { ...inputWith([]), openingBalance: 5n },
+      [],
+    );
+    expect(
+      points.every((p) => p.projectedBalance === 5n && p.events.length === 0),
+    ).toBe(true);
   });
 });
