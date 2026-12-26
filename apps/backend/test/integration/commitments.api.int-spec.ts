@@ -18,6 +18,20 @@ async function userWithProfile() {
   return u;
 }
 
+/** A fresh GHS account of the user's, with an opening balance. */
+async function newAccount(u: User, openingBalance = '0') {
+  return (
+    await as(u, http().post('/api/v1/accounts'))
+      .send({
+        name: 'Bank',
+        accountType: 'BANK',
+        currency: 'GHS',
+        openingBalance,
+      })
+      .expect(201)
+  ).body.data.id as string;
+}
+
 const createCommitment = (u: User, body: object) =>
   as(u, http().post('/api/v1/commitments')).send({
     currency: 'GHS',
@@ -390,10 +404,9 @@ describe('Commitment pause, resume, complete and cancel (Task 3.3.5)', () => {
         orderBy: { dueDate: 'asc' },
         take: 2,
       });
-      await ctx.prisma.scheduledEvent.update({
-        where: { id: paid.id },
-        data: { status: 'PAID' },
-      });
+      await as(me, http().post(`/api/v1/scheduled-events/${paid.id}/pay`))
+        .send({ accountId: await newAccount(me) })
+        .expect(201);
       const res = await act(me, c.id, action).expect(200);
       expect(res.body.data).toMatchObject({ id: c.id, status });
       await act(me, c.id, action).expect(200);
@@ -651,5 +664,169 @@ describe('GET /api/v1/scheduled-events (Task 3.3.7, spec 12.1-12.2)', () => {
   ])('rejects %s (400)', async (q) => {
     const me = await userWithProfile();
     await as(me, http().get(`/api/v1/scheduled-events${q}`)).expect(400);
+  });
+});
+
+describe('POST /api/v1/scheduled-events/:id/pay (Task 3.3.8)', () => {
+  const pay = (u: User, id: string, body: object) =>
+    as(u, http().post(`/api/v1/scheduled-events/${id}/pay`)).send(body);
+  const balance = async (u: User, accountId: string) =>
+    (await as(u, http().get(`/api/v1/accounts/${accountId}`)).expect(200)).body
+      .data.balance;
+
+  async function bill() {
+    const me = await userWithProfile();
+    const c = (
+      await createCommitment(me, {
+        name: 'Rent',
+        amount: '120000',
+        frequency: 'MONTHLY',
+        nextDueDate: day(2),
+      }).expect(201)
+    ).body.data;
+    const event = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: c.id, dueDate: new Date(day(2)) },
+    });
+    const bank = await newAccount(me, '500000');
+    return { me, c, event, bank };
+  }
+
+  it('balances do not change until the occurrence is paid', async () => {
+    const { me, bank } = await bill();
+    expect(await balance(me, bank)).toBe('500000');
+  });
+
+  it('records the expense, marks the occurrence paid and links them', async () => {
+    const { me, event, bank } = await bill();
+    const res = await pay(me, event.id, {
+      accountId: bank,
+      paidAt: '2027-01-01T09:00:00Z',
+    }).expect(201);
+    expect(res.body.data).toEqual({
+      eventId: event.id,
+      transactionId: expect.any(String),
+      status: 'PAID',
+      amount: '120000',
+      currency: 'GHS',
+      paidAt: '2027-01-01T09:00:00.000Z',
+    });
+    expect(await balance(me, bank)).toBe('380000');
+    const t = (
+      await as(
+        me,
+        http().get(`/api/v1/transactions/${res.body.data.transactionId}`),
+      ).expect(200)
+    ).body.data;
+    expect(t).toMatchObject({
+      type: 'EXPENSE',
+      accountId: bank,
+      amount: '120000',
+      description: 'Rent',
+      accounting: { status: 'POSTED' },
+    });
+    const shown = (
+      await as(me, http().get(`/api/v1/scheduled-events/${event.id}`)).expect(
+        200,
+      )
+    ).body.data;
+    expect(shown).toMatchObject({
+      status: 'PAID',
+      actualTransactionId: res.body.data.transactionId,
+    });
+  });
+
+  it('records a different amount when that is what was paid', async () => {
+    const { me, event, bank } = await bill();
+    const res = await pay(me, event.id, {
+      accountId: bank,
+      amount: '100000',
+    }).expect(201);
+    expect(res.body.data.amount).toBe('100000');
+    expect(await balance(me, bank)).toBe('400000');
+    const now = await ctx.prisma.scheduledEvent.findUniqueOrThrow({
+      where: { id: event.id },
+    });
+    expect(now.amount).toBe(120000n); // the plan is kept
+  });
+
+  it('cannot be paid twice: paying again returns the same payment', async () => {
+    const { me, event, bank } = await bill();
+    const first = await pay(me, event.id, { accountId: bank }).expect(201);
+    const again = await pay(me, event.id, {
+      accountId: bank,
+      amount: '5',
+    }).expect(201);
+    expect(again.body.data).toEqual(first.body.data);
+    expect(await balance(me, bank)).toBe('380000');
+  });
+
+  it('records money once under concurrent payments', async () => {
+    const { me, event, bank } = await bill();
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => pay(me, event.id, { accountId: bank })),
+    );
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect(new Set(results.map((r) => r.body.data.transactionId)).size).toBe(1);
+    expect(await balance(me, bank)).toBe('380000');
+  });
+
+  it('supports Idempotency-Key, refusing reuse with a different payload', async () => {
+    const { me, event, bank } = await bill();
+    const key = crypto.randomUUID();
+    await pay(me, event.id, { accountId: bank })
+      .set('Idempotency-Key', key)
+      .expect(201);
+    await pay(me, event.id, { accountId: bank })
+      .set('Idempotency-Key', key)
+      .expect(201);
+    const res = await pay(me, event.id, { accountId: bank, amount: '1' })
+      .set('Idempotency-Key', key)
+      .expect(409);
+    expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(await balance(me, bank)).toBe('380000');
+  });
+
+  it('changes nothing if the expense cannot be recorded', async () => {
+    const { me, event, bank } = await bill();
+    await as(me, http().patch(`/api/v1/accounts/${bank}`))
+      .send({ isActive: false })
+      .expect(200);
+    const res = await pay(me, event.id, { accountId: bank }).expect(422);
+    expect(res.body.error.code).toBe('ACCOUNT_INACTIVE');
+    const now = await ctx.prisma.scheduledEvent.findUniqueOrThrow({
+      where: { id: event.id },
+    });
+    expect(now).toMatchObject({
+      status: 'EXPECTED',
+      actualTransactionId: null,
+    });
+  });
+
+  it('cannot pay a cancelled occurrence (409)', async () => {
+    const { me, c, event, bank } = await bill();
+    await as(me, http().post(`/api/v1/commitments/${c.id}/cancel`))
+      .send({})
+      .expect(200);
+    const res = await pay(me, event.id, { accountId: bank }).expect(409);
+    expect(res.body.error.code).toBe('INVALID_FINANCIAL_STATE');
+    expect(await balance(me, bank)).toBe('500000');
+  });
+
+  it("cannot pay another user's occurrence, or from another user's account", async () => {
+    const mine = await bill();
+    const theirs = await bill();
+    await pay(mine.me, theirs.event.id, { accountId: mine.bank }).expect(404);
+    await pay(mine.me, mine.event.id, { accountId: theirs.bank }).expect(404);
+    expect(await balance(theirs.me, theirs.bank)).toBe('500000');
+  });
+
+  it('is protected by the database: PAID always has a linked transaction', async () => {
+    const { event } = await bill();
+    await expect(
+      ctx.prisma.scheduledEvent.update({
+        where: { id: event.id },
+        data: { status: 'PAID' },
+      }),
+    ).rejects.toThrow(/scheduled_events_payment_check/);
   });
 });

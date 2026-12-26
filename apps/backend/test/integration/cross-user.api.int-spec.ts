@@ -224,4 +224,74 @@ describe('Cross-user access', () => {
     });
     expect([now.status, now.amount]).toEqual(['EXPECTED', 1000n]);
   });
+
+  it("cannot read or act on another user's commitments and occurrences", async () => {
+    const asBob = (r: request.Test) =>
+      r.set('Authorization', `Bearer ${bob.token}`);
+    const commitment = (
+      await asBob(request(server()).post('/api/v1/commitments'))
+        .send({
+          name: 'Rent',
+          amount: '1000',
+          currency: 'GHS',
+          frequency: 'ONE_TIME',
+          nextDueDate: '2027-01-25',
+        })
+        .expect(201)
+    ).body.data;
+    const event = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: commitment.id },
+    });
+    const aliceAccount = (
+      await asAlice(request(server()).post('/api/v1/accounts'))
+        .send({ name: 'Mine', accountType: 'CASH', currency: 'GHS' })
+        .expect(201)
+    ).body.data;
+
+    await asAlice(
+      request(server()).get(`/api/v1/commitments/${commitment.id}`),
+    ).expect(404);
+    const listed = await asAlice(
+      request(server()).get('/api/v1/commitments'),
+    ).expect(200);
+    expect(listed.body.data.map((x: { id: string }) => x.id)).not.toContain(
+      commitment.id,
+    );
+    await asAlice(
+      request(server()).patch(`/api/v1/commitments/${commitment.id}`),
+    )
+      .send({ amount: '1' })
+      .expect(404);
+    for (const action of ['pause', 'resume', 'complete', 'cancel']) {
+      await asAlice(
+        request(server()).post(
+          `/api/v1/commitments/${commitment.id}/${action}`,
+        ),
+      )
+        .send({})
+        .expect(404);
+    }
+    await asAlice(
+      request(server()).get(`/api/v1/scheduled-events/${event.id}`),
+    ).expect(404);
+    const events = await asAlice(
+      request(server()).get('/api/v1/scheduled-events'),
+    ).expect(200);
+    expect(events.body.data.map((x: { id: string }) => x.id)).not.toContain(
+      event.id,
+    );
+    await asAlice(
+      request(server()).post(`/api/v1/scheduled-events/${event.id}/pay`),
+    )
+      .send({ accountId: aliceAccount.id })
+      .expect(404);
+    const now = await ctx.prisma.scheduledEvent.findUniqueOrThrow({
+      where: { id: event.id },
+    });
+    expect([now.status, now.actualTransactionId]).toEqual(['EXPECTED', null]);
+    const plan = await ctx.prisma.financialCommitment.findUniqueOrThrow({
+      where: { id: commitment.id },
+    });
+    expect([plan.status, plan.amount]).toEqual(['ACTIVE', 1000n]);
+  });
 });

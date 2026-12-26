@@ -12,7 +12,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories) and 3.2 (income).** Every task is committed on `main` and pushed, with all checks green at the last full run: 228 unit, 18 e2e and 364 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income) and 3.3 (commitments).** Every task is committed on `main` and pushed, with all checks green at the last full run: 244 unit, 18 e2e and 424 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -60,6 +60,14 @@ Nothing is left on a branch.
 | 3.2.6 Expected income cancellation | ✅ | 40ab312 | |
 | 3.2.7 Expected income listing | ✅ | ed3c643 | |
 | 3.2.8 Receipt workflow | ✅ | 18bea73 | + migration |
+| 3.3.1 One-time commitments | ✅ | 7893cb5 | |
+| 3.3.2 Recurring commitments | ✅ | fff2aee | CUSTOM refused |
+| 3.3.3 Commitment retrieval | ✅ | 2f91378 | |
+| 3.3.4 Commitment updates | ✅ | c7a151b | |
+| 3.3.5 Commitment archival | ✅ | 49f01cb | pause/resume/complete/cancel |
+| 3.3.6 Recurrence calculation | ✅ | 8d2efe6 | pure, unit-tested |
+| 3.3.7 Occurrence generation | ✅ | 496ad27 | + GET /scheduled-events |
+| 3.3.8 Commitment payment | ✅ | (this commit) | + migration (PAID ⇔ linked) |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -123,6 +131,12 @@ Nothing is left on a branch.
 - **Income (3.2):** `POST/GET /income`, `GET /income/:id`; `POST/GET/PATCH /expected-income`; `POST /expected-income/:id/cancel` (not in the spec; keeps the record as CANCELLED); `POST /expected-income/:id/receive`. **Gap:** income-source update/archive (spec §9.4–9.5) has no task yet, so it isn't built. Easy to add when you want it.
 - **Expected income never touches the ledger.** Receipt creates a normal posted INCOME transaction (default description: the source's name) and links it. I added `expected_income.received_amount` and `received_transaction_id` so both amounts are kept, as the spec requires. A CHECK guarantees RECEIVED ⇔ linked receipt. Receipt is idempotent (repeat = same receipt) and row-locked against concurrent confirmations.
 - **Migration tooling note:** `prisma migrate dev` refuses to confirm data-loss/unique-index warnings non-interactively. For such migrations I generate the SQL with `prisma migrate diff --from-config-datasource --to-schema` and apply it with `migrate deploy`, then confirm there's no drift.
+- **Commitments (3.3):** `POST/GET/PATCH /commitments`, `GET /commitments/:id`, `POST /commitments/:id/pause|resume|complete|cancel`; `GET /scheduled-events`, `GET /scheduled-events/:id`, `POST /scheduled-events/:id/pay`. Records are never deleted. Completing or cancelling also cancels unpaid occurrences; paid ones are untouched.
+- **`CUSTOM` frequency is refused (400).** The schema has nowhere to store a custom rule, so its dates can't be calculated. If you want it, it needs a schema change (e.g. an interval + unit). Your call.
+- **`nextDueDate` is the schedule's anchor** (first due date). Paying doesn't move it: moving it would make month-end schedules drift (Jan 31 → Feb 28 → Mar 28). The real "next due" is the earliest unpaid occurrence; the dashboard should read that from `/scheduled-events`.
+- **Occurrence generation:** 90 days ahead (the longest forecast horizon, architecture §10.4), at most 90 days back. It runs on create, on resume, and before `/scheduled-events` is listed, because background jobs only arrive in Phase 9.2, which should take this over. It's idempotent via the existing unique `(commitment_id, due_date)` index. It only extends past the latest existing occurrence, so editing a commitment never rewrites or duplicates occurrences already generated ("must not silently change", spec §11.7).
+- **Paused commitments** generate nothing new, but occurrences generated before the pause stay EXPECTED. Forecasting (Phase 5) should decide whether to skip them.
+- **Payment** mirrors the income receipt: row lock, repeat = same payment, optional Idempotency-Key. A new CHECK makes PAID ⇔ linked transaction, so an occurrence can't be paid twice (the transaction link is also unique). Paying a different amount is allowed; the occurrence keeps the planned amount and the transaction holds what was paid.
 
 ## Task log
 
