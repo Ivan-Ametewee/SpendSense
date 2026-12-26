@@ -1,8 +1,14 @@
 # Overnight work log
 
-## ❓ Questions for you (blocking)
+## ❓ Questions for you
 
-_None yet._
+**Nothing is blocking. One item needs your OK:**
+
+1. **Task 1.2.24, "the database can be reset and migrated again":** OK to let me create a throwaway database on your Supabase project to prove this? Claude Code's safety check blocked me from doing it unattended.
+   - **The plan:** create a temporary database (`spendsense_migrate_check_<timestamp>`) on the same server, run `prisma migrate reset` twice and `migrate status` against it, check the tables, then `DROP` it. Your dev database is never touched.
+   - **Why not reset the dev database:** `migrate reset` would delete Supabase's `rls_auto_enable` function (see Decisions).
+   - **Already proven:** "the complete schema migrates from empty". Every `migrate dev` replays all migrations into Prisma's temporary shadow database, and that has succeeded for all 22 migrations.
+   - If you say yes, I'll add it as `npm run db:verify-migrations` so it can be re-run (including in CI).
 
 ## Morning summary
 
@@ -28,6 +34,21 @@ _(filled in at the end of the run)_
   - `ScheduledEvent`: `type` (INCOME/EXPENSE only), `expectedIncomeId` ("reference originating … expected income"), a real FK for `actualTransactionId`, a unique `(commitmentId, dueDate)` ("no duplicate occurrences", §14), and a single-origin CHECK.
 - **SQL CHECK constraints are added as each table is created,** rather than in one later "constraints" migration: positive amounts, and journal lines with exactly one positive side. They're cheap to add now and awkward to retrofit once data exists. Cross-row journal balancing and immutability of posted entries belong to the posting service (Phase 2), plus a trigger if needed.
 - **Date-only fields (`expectedDate`, `nextDueDate`, `dueDate`, `targetDate`) are `DATE`.** Points in time (`transactionDate`, `entryDate`, `receivedAt`) are `TIMESTAMPTZ`.
+- **Your `.env` had `JWT_ISSUER` without the `/auth/v1` suffix,** so every real Supabase token would have been rejected. Supabase tokens carry `iss = <SUPABASE_URL>/auth/v1`. I corrected that one line; it isn't a secret. The verifier also falls back to `SUPABASE_URL + /auth/v1` when `JWT_ISSUER` is empty.
+- **JWT verification uses your project's JWKS (ES256), via `jose`.** No JWT secret is needed or stored. Only ES256/RS256 are accepted, so HS256 and `alg: none` tokens are rejected.
+- **Auth uses the first-party `@nestjs/authentication` global guard,** with a Supabase bearer-token provider. Every route is closed unless marked `@Public()`; health is public.
+- **The authenticated "user" is the token identity (`{id, email, role}`), not a database row.** A brand-new Supabase user has no `users` row until they create a profile, so the guard can't require one. Services load the row when they need it.
+- **Profile endpoints:**
+  - `GET /users/me` returns `404 RESOURCE_NOT_FOUND` until the profile exists. That's the app's signal to start onboarding.
+  - Creating a profile is **`POST /users/me`**, which isn't in the API spec but Task 1.3.5 requires it. The id and email come from the token only, and default preferences are created in the same write.
+  - A duplicate gets `409 DUPLICATE_OPERATION`.
+- **Success responses use an explicit `ok(data)` helper (`{success: true, data}`),** not a global interceptor. Health responses must stay unwrapped, per the spec.
+- **Supported currencies are listed in `src/common/money/currencies.ts`: GHS only** (MVP, schema §2.3). Other codes get `INVALID_CURRENCY`.
+- **Tasks 1.3.7 and 1.3.8 (preferences GET/PATCH) are one commit.** They share one small service.
+- **Test layers:**
+  - `npm test` (unit) and `npm run test:e2e` need no database.
+  - `npm run test:int` uses the dev database: model tests in rolled-back transactions, and API tests that create users with random UUIDs and delete them afterwards.
+  - A local ES256 test signer stands in for Supabase Auth, so no real Supabase users are created.
 - **`REDIS_URL` is empty in `.env`.** No Redis is running locally.
 
 ## Task log
@@ -50,3 +71,22 @@ _(filled in at the end of the run)_
 | 1.2.10 ExpectedIncome (+IncomeSource) | ✅ | 7f08601 | |
 | 1.2.11 FinancialCommitment | ✅ | 7ada780 | |
 | 1.2.12 ScheduledEvent | ✅ | 064442c | |
+| 1.2.13 SavingsGoal (+Contribution) | ✅ | cb7a37b | |
+| 1.2.14 Debt (+Payment) | ✅ | 6979d80 | |
+| 1.2.15 Scenario (+Event, Result) | ✅ | e18f3f9 | |
+| 1.2.16 FinancialSnapshot (+Account, Event) | ✅ | bf92041 | Added `calculationVersion` |
+| 1.2.17 Forecast | ✅ | 14bf314 | Added `engineVersion` |
+| 1.2.18 ForecastPoint | ✅ | af67418 | |
+| 1.2.19 Conversation + AIMessage | ✅ | 75c9b93 | |
+| 1.2.20 Notification | ✅ | 32849bc | |
+| 1.2.21 AuditLog | ✅ | 7272b84 | Append-only trigger |
+| 1.2.22 IdempotencyRecord | ✅ | 1602884 | Not in the schema doc; designed from the API spec's idempotency rules |
+| 1.2.23 Indexes | ✅ | ece97d6 | Schema tests: every FK indexed, every table has RLS |
+| 1.2.24 Initial migration | ⚠️ half done | (none) | Applies cleanly from empty (shadow DB). The reset re-check needs your OK; see Questions |
+| 1.3.1 Supabase JWT verification | ✅ | 24bcc68 | |
+| 1.3.2 Auth guard | ✅ | 07bee37 | |
+| 1.3.3 Current-user decorator | ✅ | 6b81d57 | |
+| 1.3.4 GET /users/me | ✅ | 9588f70 | |
+| 1.3.5 Profile creation | ✅ | ca3ee92 | `POST /users/me` |
+| 1.3.6 Profile updates | ✅ | 579eadb | |
+| 1.3.7–1.3.8 Preferences | ✅ | 662990f | |
