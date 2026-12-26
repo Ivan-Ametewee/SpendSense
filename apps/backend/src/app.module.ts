@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { AuthenticationModule } from '@nestjs/authentication';
 import { validateEnv } from './config/env.validation.js';
 import { PrismaModule } from './infrastructure/database/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
@@ -15,6 +16,9 @@ import { HealthModule } from './modules/health/health.module.js';
       validate: validateEnv,
     }),
     PrismaModule,
+    // Global guard: every route requires a valid Supabase token unless
+    // marked @Public().
+    AuthenticationModule.forRoot({}),
     AuthModule,
     HealthModule,
   ],

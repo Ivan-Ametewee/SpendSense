@@ -1,9 +1,11 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { Public } from '@nestjs/authentication';
 import type { Response } from 'express';
 import { HealthService, ReadinessResult } from './health.service.js';
 
 export const SERVICE_NAME = 'spendsense-backend';
 
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(private readonly health: HealthService) {}

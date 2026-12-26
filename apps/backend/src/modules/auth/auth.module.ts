@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SupabaseAuthProvider } from './supabase-auth.provider.js';
 import { SupabaseJwtVerifier } from './supabase-jwt.verifier.js';
 
 @Global()
@@ -10,6 +11,7 @@ import { SupabaseJwtVerifier } from './supabase-jwt.verifier.js';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => new SupabaseJwtVerifier(config),
     },
+    SupabaseAuthProvider,
   ],
   exports: [SupabaseJwtVerifier],
 })

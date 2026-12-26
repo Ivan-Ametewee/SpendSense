@@ -11,6 +11,7 @@ export default defineConfig({
       DATABASE_URL:
         'postgresql://postgres:postgres@localhost:5432/spendsense_test',
       SUPABASE_URL: 'https://test.supabase.co',
+      JWT_ISSUER: 'https://test.supabase.co/auth/v1',
     },
   },
 });
