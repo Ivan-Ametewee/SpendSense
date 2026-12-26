@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -81,5 +82,14 @@ export class TransactionsController {
     @Body() body: CorrectTransactionDto,
   ) {
     return ok(await this.transactions.correct(userId, transactionId, body));
+  }
+
+  /** Drafts only; posted transactions are corrected by reversal. */
+  @Delete(':transactionId')
+  async remove(
+    @CurrentUserId() userId: string,
+    @Param('transactionId', ParseIdPipe) transactionId: string,
+  ) {
+    return ok(await this.transactions.remove(userId, transactionId));
   }
 }

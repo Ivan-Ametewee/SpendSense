@@ -387,6 +387,41 @@ export class TransactionsService {
     return { ...page, data: page.data.map(toTransactionView) };
   }
 
+  /**
+   * Deletes a DRAFT transaction and its draft journal entry. Posted and
+   * reversed transactions stay forever; they are corrected by reversal.
+   */
+  remove(userId: string, transactionId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const t = await tx.transaction.findFirst({
+        where: { id: transactionId, userId },
+        select: { id: true, status: true },
+      });
+      if (!t) {
+        throw new AppException(
+          ErrorCode.RESOURCE_NOT_FOUND,
+          'We could not find that record.',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      if (t.status !== 'DRAFT') {
+        throw new AppException(
+          ErrorCode.TRANSACTION_ALREADY_POSTED,
+          'Recorded transactions cannot be deleted. Reverse it instead.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      await tx.journalLine.deleteMany({
+        where: { journalEntry: { transactionId: t.id, status: 'DRAFT' } },
+      });
+      await tx.journalEntry.deleteMany({
+        where: { transactionId: t.id, status: 'DRAFT' },
+      });
+      await tx.transaction.delete({ where: { id: t.id } });
+      return { id: t.id, deleted: true as const };
+    });
+  }
+
   /** One of the user's transactions with its accounting status (§8.3). */
   async get(
     userId: string,

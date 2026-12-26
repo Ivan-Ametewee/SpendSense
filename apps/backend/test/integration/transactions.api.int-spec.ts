@@ -736,3 +736,101 @@ describe('Reversal and correction', () => {
     expect(await balance(other.me, other.momo)).toBe('85000');
   });
 });
+
+describe('DELETE /api/v1/transactions/:transactionId (deletion policy)', () => {
+  const remove = (u: User, id: string) =>
+    as(u, http().delete(`/api/v1/transactions/${id}`));
+
+  it('refuses to delete a posted transaction (409) and keeps it', async () => {
+    const { me, momo } = await setup();
+    const t = (
+      await record(me, {
+        accountId: momo,
+        type: 'EXPENSE',
+        amount: '100',
+      }).expect(201)
+    ).body.data;
+    const res = await remove(me, t.id).expect(409);
+    expect(res.body.error.code).toBe('TRANSACTION_ALREADY_POSTED');
+    expect(await ctx.prisma.transaction.count({ where: { id: t.id } })).toBe(1);
+    expect(await balance(me, momo)).toBe('99900');
+  });
+
+  it('refuses to delete a reversed transaction or its reversal', async () => {
+    const { me, momo } = await setup();
+    const t = (
+      await record(me, {
+        accountId: momo,
+        type: 'EXPENSE',
+        amount: '100',
+      }).expect(201)
+    ).body.data;
+    const r = (
+      await as(me, http().post(`/api/v1/transactions/${t.id}/reverse`))
+        .send({})
+        .expect(201)
+    ).body.data;
+    await remove(me, t.id).expect(409);
+    await remove(me, r.reversalTransactionId).expect(409);
+  });
+
+  it('deletes a draft transaction with its draft journal entry', async () => {
+    const { me, momo } = await setup();
+    const draft = await ctx.prisma.transaction.create({
+      data: {
+        userId: me.id,
+        accountId: momo,
+        type: 'EXPENSE',
+        amount: 100n,
+        currency: 'GHS',
+        transactionDate: new Date(),
+        journalEntry: {
+          create: { userId: me.id, currency: 'GHS', entryDate: new Date() },
+        },
+      },
+    });
+    const res = await remove(me, draft.id).expect(200);
+    expect(res.body.data).toEqual({ id: draft.id, deleted: true });
+    expect(
+      await ctx.prisma.transaction.count({ where: { id: draft.id } }),
+    ).toBe(0);
+    expect(
+      await ctx.prisma.journalEntry.count({
+        where: { transactionId: draft.id },
+      }),
+    ).toBe(0);
+  });
+
+  it("cannot delete another user's draft", async () => {
+    const { me } = await setup();
+    const other = await setup();
+    const draft = await ctx.prisma.transaction.create({
+      data: {
+        userId: other.me.id,
+        accountId: other.momo,
+        type: 'EXPENSE',
+        amount: 100n,
+        currency: 'GHS',
+        transactionDate: new Date(),
+      },
+    });
+    await remove(me, draft.id).expect(404);
+    expect(
+      await ctx.prisma.transaction.count({ where: { id: draft.id } }),
+    ).toBe(1);
+  });
+
+  it('is enforced by the database even outside the API', async () => {
+    const { me, momo } = await setup();
+    const t = (
+      await record(me, {
+        accountId: momo,
+        type: 'EXPENSE',
+        amount: '100',
+      }).expect(201)
+    ).body.data;
+    await expect(
+      ctx.prisma.$executeRaw`DELETE FROM transactions WHERE id = ${t.id}::uuid`,
+    ).rejects.toThrow(/cannot be deleted/);
+  });
+});
