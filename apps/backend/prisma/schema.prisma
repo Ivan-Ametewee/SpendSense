@@ -848,8 +848,30 @@ model Forecast {
 
   user     User              @relation(fields: [userId], references: [id])
   snapshot FinancialSnapshot @relation(fields: [snapshotId], references: [id])
+  points   ForecastPoint[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([snapshotId])
   @@map("forecasts")
+}
+
+/// Projected balance for one day of a forecast, with that day's flows.
+model ForecastPoint {
+  id String @id @default(uuid()) @db.Uuid
+
+  forecastId String @map("forecast_id") @db.Uuid
+
+  pointDate DateTime @map("point_date") @db.Date
+
+  projectedBalance BigInt @map("projected_balance")
+  projectedInflow  BigInt @default(0) @map("projected_inflow")
+  projectedOutflow BigInt @default(0) @map("projected_outflow")
+
+  confidence ConfidenceLevel?
+
+  forecast Forecast @relation(fields: [forecastId], references: [id], onDelete: Cascade)
+
+  /// Also serves as the (forecastId, pointDate) lookup index.
+  @@unique([forecastId, pointDate])
+  @@map("forecast_points")
 }
