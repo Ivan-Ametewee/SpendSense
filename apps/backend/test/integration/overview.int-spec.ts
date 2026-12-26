@@ -399,3 +399,75 @@ describe('Outstanding debt summary (Task 4.1.6)', () => {
     expect([plain(s.owed), plain(s.lent)]).toEqual([{}, {}]);
   });
 });
+
+/** Today plus `n` days, as YYYY-MM-DD (UTC calendar day). */
+const day = (n: number) =>
+  new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 + n * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+describe('Upcoming commitment summary (Task 4.1.7)', () => {
+  const commit = (
+    u: User,
+    name: string,
+    amount: string,
+    frequency: string,
+    nextDueDate: string,
+  ) =>
+    as(u, http().post('/api/v1/commitments'))
+      .send({ name, amount, currency: 'GHS', frequency, nextDueDate })
+      .expect(201)
+      .then((r) => r.body.data.id as string);
+
+  it('totals unpaid bills due soon and overdue, and names the next one', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '500000');
+    await commit(me, 'Rent', '120000', 'ONE_TIME', day(5));
+    await commit(me, 'Phone', '5000', 'MONTHLY', day(10)); // day 10, ~40, ~70
+    await commit(me, 'Fees', '20000', 'ONE_TIME', day(-3)); // overdue
+    const gym = await commit(me, 'Gym', '3000', 'WEEKLY', day(2));
+    await as(me, http().post(`/api/v1/commitments/${gym}/pause`))
+      .send({})
+      .expect(200);
+    const paidId = await commit(me, 'Water', '9000', 'ONE_TIME', day(7));
+    const paid = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: paidId },
+    });
+    await as(me, http().post(`/api/v1/scheduled-events/${paid.id}/pay`))
+      .send({ accountId: bank })
+      .expect(201);
+
+    const s = await summary.upcomingCommitments(me.id);
+    expect({
+      dueSoon: plain(s.dueSoon),
+      dueSoonCount: s.dueSoonCount,
+      overdue: plain(s.overdue),
+      overdueCount: s.overdueCount,
+    }).toEqual({
+      dueSoon: { GHS: 125000n },
+      dueSoonCount: 2,
+      overdue: { GHS: 20000n },
+      overdueCount: 1,
+    });
+    expect(s.next).toMatchObject({
+      name: 'Rent',
+      amount: 120000n,
+      dueDate: day(5),
+    });
+
+    const longer = await summary.upcomingCommitments(me.id, 90);
+    expect(longer.dueSoonCount).toBe(4); // rent + three phone bills
+  });
+
+  it('is empty without commitments, and refuses odd windows', async () => {
+    const me = await userWithProfile();
+    const s = await summary.upcomingCommitments(me.id);
+    expect([plain(s.dueSoon), s.dueSoonCount, s.next]).toEqual([{}, 0, null]);
+    await expect(summary.upcomingCommitments(me.id, 0)).rejects.toThrow(
+      RangeError,
+    );
+    await expect(summary.upcomingCommitments(me.id, 91)).rejects.toThrow(
+      RangeError,
+    );
+  });
+});

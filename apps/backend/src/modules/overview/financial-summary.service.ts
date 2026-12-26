@@ -4,6 +4,12 @@ import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LedgerBalanceService } from '../accounting/application/services/ledger-balance.service.js';
 import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
+import { formatDateOnly } from '../../common/validation/date-only.js';
+import {
+  GENERATION_HORIZON_DAYS,
+  OccurrenceGeneratorService,
+  today,
+} from '../commitments/occurrence-generator.service.js';
 import { debtBalances } from '../debts/debt-balances.js';
 import type { Period } from './domain/period.js';
 import {
@@ -29,6 +35,7 @@ export class FinancialSummaryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ledgerBalances: LedgerBalanceService,
+    private readonly occurrences: OccurrenceGeneratorService,
   ) {}
 
   /**
@@ -155,6 +162,59 @@ export class FinancialSummaryService {
     return { owed: outstanding('MONEY_OWED'), lent: outstanding('MONEY_LENT') };
   }
 
+  /**
+   * Upcoming commitment summary (Task 4.1.7): unpaid bill occurrences due
+   * from today through `days` ahead, plus those already overdue, per
+   * currency, and the next one due. Occurrences of paused commitments are
+   * left out; paid or cancelled ones never count.
+   */
+  async upcomingCommitments(
+    userId: string,
+    days = 30,
+    now = new Date(),
+  ): Promise<UpcomingCommitments> {
+    if (!Number.isInteger(days) || days < 1 || days > GENERATION_HORIZON_DAYS) {
+      throw new RangeError(`days must be 1-${GENERATION_HORIZON_DAYS}`);
+    }
+    await this.occurrences.generateForUser(userId);
+    const start = today(now);
+    const end = new Date(start.getTime() + days * 86_400_000);
+    const events = await this.prisma.scheduledEvent.findMany({
+      where: {
+        userId,
+        type: 'EXPENSE',
+        actualTransactionId: null,
+        status: { in: ['EXPECTED', 'CONFIRMED', 'DELAYED', 'OVERDUE'] },
+        dueDate: { lte: end },
+        OR: [
+          { commitmentId: null },
+          { commitment: { status: { not: 'PAUSED' } } },
+        ],
+      },
+      include: { commitment: { select: { name: true } } },
+      orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
+    });
+    const overdue = events.filter((e) => e.dueDate < start);
+    const dueSoon = events.filter((e) => e.dueDate >= start);
+    const next = dueSoon[0];
+    return {
+      days,
+      dueSoon: sumByCurrency(dueSoon),
+      dueSoonCount: dueSoon.length,
+      overdue: sumByCurrency(overdue),
+      overdueCount: overdue.length,
+      next: next
+        ? {
+            eventId: next.id,
+            name: next.commitment?.name ?? null,
+            amount: next.amount,
+            currency: next.currency,
+            dueDate: formatDateOnly(next.dueDate),
+          }
+        : null,
+    };
+  }
+
   /** Sum of the ledger balances of the user's accounts of these types. */
   protected async accountBalances(
     userId: string,
@@ -176,4 +236,21 @@ export class FinancialSummaryService {
       })),
     );
   }
+}
+
+export interface UpcomingCommitments {
+  /** Window length: today through this many days ahead. */
+  days: number;
+  dueSoon: CurrencyTotals;
+  dueSoonCount: number;
+  /** Unpaid occurrences whose due date has passed. */
+  overdue: CurrencyTotals;
+  overdueCount: number;
+  next: {
+    eventId: string;
+    name: string | null;
+    amount: bigint;
+    currency: string;
+    dueDate: string;
+  } | null;
 }
