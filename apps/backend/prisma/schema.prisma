@@ -703,7 +703,12 @@ model DebtPayment {
   amount   BigInt
   currency String @db.VarChar(3)
 
-  transactionId String? @map("transaction_id") @db.Uuid
+  /// Parts of `amount` that are interest and fees (expense when paid,
+  /// income when received); the rest is principal and settles the debt.
+  interestAmount BigInt @default(0) @map("interest_amount")
+  feeAmount      BigInt @default(0) @map("fee_amount")
+
+  transactionId String? @unique @map("transaction_id") @db.Uuid
 
   paymentDate DateTime @map("payment_date") @db.Timestamptz(3)
 
