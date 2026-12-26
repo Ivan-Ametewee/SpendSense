@@ -99,6 +99,26 @@ export class SpendingAnalysisService {
   }
 
   /**
+   * Income per day, ISO week or month across a period (Task 4.2.3), from
+   * posted Income ledger lines (credits count as positive income).
+   */
+  incomeByPeriod(
+    userId: string,
+    period: Period,
+    granularity: Granularity,
+    db: DbClient = this.prisma,
+  ): Promise<SeriesPoint[]> {
+    return this.ledgerSeries(
+      userId,
+      SystemAccountCode.INCOME,
+      -1n,
+      period,
+      granularity,
+      db,
+    );
+  }
+
+  /**
    * Net ledger flow per bucket: (debits - credits) * sign, for one system
    * ledger, grouped by the UTC calendar bucket of each entry's date.
    */

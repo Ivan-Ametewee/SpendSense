@@ -196,3 +196,26 @@ describe('Spending by period (Task 4.2.2)', () => {
     expect(points.every((p) => p.totals.size === 0)).toBe(true);
   });
 });
+
+describe('Income by period (Task 4.2.3)', () => {
+  it('buckets income as positive amounts, agreeing with total income', async () => {
+    const { me, record } = await setup();
+    await record('INCOME', '500000', '2026-11-25T09:00:00Z');
+    await record('INCOME', '20000', '2026-11-30T23:59:59.999Z');
+    await record('INCOME', '510000', '2026-12-24T09:00:00Z');
+    const wrong = await record('INCOME', '99000', '2026-12-26T09:00:00Z');
+    await as(me, http().post(`/api/v1/transactions/${wrong}/reverse`))
+      .send({})
+      .expect(201);
+    await record('EXPENSE', '1000', '2026-12-02T09:00:00Z');
+    const months = { from: new Date('2026-11-01'), to: new Date('2027-01-01') };
+    const points = await spending.incomeByPeriod(me.id, months, 'MONTH');
+    expect(series(points)).toEqual([
+      ['2026-11-01', { GHS: 520000n }],
+      ['2026-12-01', { GHS: 510000n }],
+    ]);
+    expect(points[1].totals.get('GHS')).toBe(
+      (await summary.income(me.id, december)).get('GHS'),
+    );
+  });
+});
