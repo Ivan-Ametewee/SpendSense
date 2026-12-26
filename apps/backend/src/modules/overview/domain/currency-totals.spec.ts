@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sumByCurrency } from './currency-totals.js';
+import { subtractByCurrency, sumByCurrency } from './currency-totals.js';
 
 describe('sumByCurrency', () => {
   it('never adds different currencies together', () => {
@@ -19,6 +19,20 @@ describe('sumByCurrency', () => {
     expect(sumByCurrency([]).size).toBe(0);
     expect([...sumByCurrency([{ currency: 'GHS', amount: 0n }])]).toEqual([
       ['GHS', 0n],
+    ]);
+  });
+});
+
+describe('subtractByCurrency', () => {
+  it('subtracts per currency, treating a missing side as zero', () => {
+    const income = new Map([['GHS', 500n]]);
+    const expenses = new Map([
+      ['GHS', 650n],
+      ['USD', 10n],
+    ]);
+    expect([...subtractByCurrency(income, expenses)]).toEqual([
+      ['GHS', -150n],
+      ['USD', -10n],
     ]);
   });
 });

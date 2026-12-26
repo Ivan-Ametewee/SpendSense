@@ -6,6 +6,7 @@ import { LedgerBalanceService } from '../accounting/application/services/ledger-
 import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
 import type { Period } from './domain/period.js';
 import {
+  subtractByCurrency,
   sumByCurrency,
   type CurrencyTotals,
 } from './domain/currency-totals.js';
@@ -61,6 +62,25 @@ export class FinancialSummaryService {
    */
   expenses(userId: string, period: Period, db: DbClient = this.prisma) {
     return this.ledgerFlow(userId, SystemAccountCode.EXPENSES, period, db);
+  }
+
+  /**
+   * Net cash flow in a period (Task 4.1.4): income minus expenses, per
+   * currency. Negative means more went out than came in. Transfers between
+   * the user's accounts, savings contributions, and borrowing or repaying
+   * principal are not cash flow: they move money between the user's own
+   * balances and debts.
+   */
+  async netCashFlow(
+    userId: string,
+    period: Period,
+    db: DbClient = this.prisma,
+  ): Promise<CurrencyTotals> {
+    const [income, expenses] = await Promise.all([
+      this.income(userId, period, db),
+      this.expenses(userId, period, db),
+    ]);
+    return subtractByCurrency(income, expenses);
   }
 
   /**

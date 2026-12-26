@@ -255,3 +255,44 @@ describe('Total expenses (Task 4.1.3)', () => {
     });
   });
 });
+
+describe('Net cash flow (Task 4.1.4)', () => {
+  it('is income minus expenses, and can be negative', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '900000');
+    const savings = await account(me, 'SAVINGS', '0');
+    await record(me, bank, 'INCOME', '500000', '2026-12-05T10:00:00Z');
+    await record(me, bank, 'EXPENSE', '350000', '2026-12-06T10:00:00Z');
+    expect(plain(await summary.netCashFlow(me.id, december))).toEqual({
+      GHS: 150000n,
+    });
+
+    // Saving and borrowing are not cash flow.
+    await as(me, http().post('/api/v1/transactions/transfers'))
+      .send({
+        sourceAccountId: bank,
+        destinationAccountId: savings,
+        amount: '100000',
+        currency: 'GHS',
+        transactionDate: '2026-12-07T10:00:00Z',
+      })
+      .expect(201);
+    await as(me, http().post('/api/v1/debts'))
+      .send({
+        name: 'Loan',
+        type: 'MONEY_OWED',
+        principalAmount: '100000',
+        currency: 'GHS',
+        accountId: bank,
+      })
+      .expect(201);
+    expect(plain(await summary.netCashFlow(me.id, december))).toEqual({
+      GHS: 150000n,
+    });
+
+    await record(me, bank, 'EXPENSE', '200000', '2026-12-08T10:00:00Z');
+    expect(plain(await summary.netCashFlow(me.id, december))).toEqual({
+      GHS: -50000n,
+    });
+  });
+});

@@ -14,3 +14,14 @@ export function sumByCurrency(
   }
   return new Map([...totals].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
+
+/** `a - b` per currency; a currency missing on one side counts as zero. */
+export function subtractByCurrency(
+  a: CurrencyTotals,
+  b: CurrencyTotals,
+): CurrencyTotals {
+  return sumByCurrency([
+    ...[...a].map(([currency, amount]) => ({ currency, amount })),
+    ...[...b].map(([currency, amount]) => ({ currency, amount: -amount })),
+  ]);
+}
