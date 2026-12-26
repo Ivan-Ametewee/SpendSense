@@ -26,7 +26,7 @@ describe('GET /api/v1/ledger-accounts', () => {
       .expect(200);
     const codes = res.body.data.map((a: { code: string }) => a.code);
     expect(codes).toEqual(
-      [...codes].sort((a: string, b: string) => a.localeCompare(b)),
+      [...codes].sort((a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)),
     );
     expect(codes).toContain('3000');
     expect(res.body.data[0]).toEqual({
