@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysPeriod, monthPeriod } from './period.js';
+import { daysPeriod, monthPeriod, previousPeriod } from './period.js';
 
 const iso = (p: { from: Date; to: Date }) => [
   p.from.toISOString(),
@@ -32,5 +32,34 @@ describe('periods', () => {
     expect(monthPeriod(new Date('2028-02-10')).to.toISOString()).toBe(
       '2028-03-01T00:00:00.000Z',
     );
+  });
+});
+
+describe('previousPeriod', () => {
+  it('compares a month with the month before, whatever their lengths', () => {
+    expect(iso(previousPeriod(monthPeriod(new Date('2027-03-15'))))).toEqual([
+      '2027-02-01T00:00:00.000Z',
+      '2027-03-01T00:00:00.000Z',
+    ]);
+    expect(iso(previousPeriod(monthPeriod(new Date('2027-01-15'))))).toEqual([
+      '2026-12-01T00:00:00.000Z',
+      '2027-01-01T00:00:00.000Z',
+    ]);
+  });
+
+  it('compares a quarter with the quarter before', () => {
+    const q = { from: new Date('2027-04-01'), to: new Date('2027-07-01') };
+    expect(iso(previousPeriod(q))).toEqual([
+      '2027-01-01T00:00:00.000Z',
+      '2027-04-01T00:00:00.000Z',
+    ]);
+  });
+
+  it('otherwise uses the same-length window just before', () => {
+    const week = daysPeriod(new Date('2026-12-21'), new Date('2026-12-27'));
+    expect(iso(previousPeriod(week))).toEqual([
+      '2026-12-14T00:00:00.000Z',
+      '2026-12-21T00:00:00.000Z',
+    ]);
   });
 });

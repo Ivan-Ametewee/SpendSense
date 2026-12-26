@@ -3,8 +3,12 @@ import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
 import { buckets, type Bucket, type Granularity } from './domain/buckets.js';
-import type { CurrencyTotals } from './domain/currency-totals.js';
-import type { Period } from './domain/period.js';
+import {
+  sumByCurrency,
+  type CurrencyTotals,
+} from './domain/currency-totals.js';
+import { compareTotals, type Comparison } from './domain/comparison.js';
+import { previousPeriod, type Period } from './domain/period.js';
 
 /** One bucket of a series, with a value for every currency in the series. */
 export interface SeriesPoint extends Bucket {
@@ -116,6 +120,32 @@ export class SpendingAnalysisService {
       granularity,
       db,
     );
+  }
+
+  /**
+   * Spending in a period compared with the period before (Task 4.2.4), per
+   * currency: whole calendar months compare with the preceding months,
+   * other periods with the same-length window just before.
+   */
+  async compareSpending(
+    userId: string,
+    period: Period,
+    db: DbClient = this.prisma,
+  ): Promise<{
+    period: Period;
+    previousPeriod: Period;
+    totals: Map<string, Comparison>;
+  }> {
+    const before = previousPeriod(period);
+    const total = async (p: Period) =>
+      sumByCurrency(
+        (await this.spendingByCategory(userId, p, db)).map((r) => ({
+          currency: r.currency,
+          amount: r.amount,
+        })),
+      );
+    const [now, then] = await Promise.all([total(period), total(before)]);
+    return { period, previousPeriod: before, totals: compareTotals(now, then) };
   }
 
   /**

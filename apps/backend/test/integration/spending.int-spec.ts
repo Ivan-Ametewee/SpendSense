@@ -219,3 +219,32 @@ describe('Income by period (Task 4.2.3)', () => {
     );
   });
 });
+
+describe('Spending comparison between periods (Task 4.2.4)', () => {
+  it('compares a month with the month before', async () => {
+    const { me, record } = await setup();
+    await record('EXPENSE', '300000', '2026-11-15T10:00:00Z');
+    await record('EXPENSE', '350000', '2026-12-15T10:00:00Z');
+    const r = await spending.compareSpending(me.id, december);
+    expect(r.previousPeriod.from.toISOString()).toBe(
+      '2026-11-01T00:00:00.000Z',
+    );
+    expect(r.totals.get('GHS')).toEqual({
+      current: 350000n,
+      previous: 300000n,
+      change: 50000n,
+      changePercent: 16.67,
+    });
+  });
+
+  it('has no percent change when nothing was spent before', async () => {
+    const { me, record } = await setup();
+    await record('EXPENSE', '1000', '2026-12-15T10:00:00Z');
+    expect(
+      (await spending.compareSpending(me.id, december)).totals.get('GHS'),
+    ).toMatchObject({
+      previous: 0n,
+      changePercent: null,
+    });
+  });
+});
