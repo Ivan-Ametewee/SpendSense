@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateForecast,
   forecastDays,
+  insufficientFunds,
   forecastInputFromSnapshot,
   lowestBalance,
   negativeBalance,
@@ -264,5 +266,82 @@ describe('negativeBalance (5.3.7)', () => {
 
   it('zero is not negative', () => {
     expect(negativeBalance(pointsOf(100n, 0n, 0n))).toBeNull();
+  });
+});
+
+describe('insufficientFunds (5.3.8)', () => {
+  const points = pointsOf(50_000n, 15_000n, 30_000n);
+
+  it('BELOW_ZERO: no risk while the balance stays at or above zero', () => {
+    expect(insufficientFunds(points, DEFAULT_ASSUMPTIONS)).toBeNull();
+  });
+
+  it('BELOW_SAFETY_BUFFER: dipping under the buffer is a shortfall', () => {
+    expect(
+      insufficientFunds(points, {
+        ...DEFAULT_ASSUMPTIONS,
+        shortfallRule: 'BELOW_SAFETY_BUFFER',
+        safetyBuffer: 20_000n,
+      }),
+    ).toEqual({ date: D('2027-01-02'), amount: 5_000n });
+  });
+});
+
+describe('calculateForecast', () => {
+  const rent = ev({
+    type: 'COMMITMENT',
+    direction: 'OUTFLOW',
+    amount: 100_000n,
+    date: D('2027-01-03'),
+    confidence: null,
+  });
+  const salary = ev({
+    amount: 150_000n,
+    date: D('2027-01-05'),
+    confidence: 'MEDIUM',
+  });
+
+  it('reports a shortfall with its date when uncertain income is left out', () => {
+    const input = { ...inputWith([rent, salary]), openingBalance: 80_000n };
+    const r = calculateForecast(input, DEFAULT_ASSUMPTIONS);
+    expect(r).toMatchObject({
+      startingBalance: 80_000n,
+      lowestProjectedBalance: -20_000n,
+      lowestBalanceDate: D('2027-01-03'),
+      shortfallRisk: true,
+      riskDate: D('2027-01-03'),
+      shortfallAmount: 20_000n,
+    });
+    expect(r.excludedEvents.map((x) => x.reason)).toEqual(['BELOW_CONFIDENCE']);
+    expect(r.points.at(-1)!.projectedBalance).toBe(-20_000n);
+  });
+
+  it('riskDate stays null when no shortfall occurs', () => {
+    const early = { ...salary, date: D('2027-01-02') }; // salary before rent
+    const input = { ...inputWith([rent, early]), openingBalance: 80_000n };
+    const r = calculateForecast(input, {
+      ...DEFAULT_ASSUMPTIONS,
+      minimumIncomeConfidence: 'MEDIUM',
+    });
+    expect(r.shortfallRisk).toBe(false);
+    expect(r.riskDate).toBeNull();
+    expect(r.shortfallAmount).toBe(0n);
+    expect(r.lowestProjectedBalance).toBe(80_000n); // day 1, before anything moves
+  });
+
+  it('is reproducible: same input and assumptions, same result', () => {
+    const input = { ...inputWith([rent, salary]), openingBalance: 80_000n };
+    expect(calculateForecast(input, DEFAULT_ASSUMPTIONS)).toEqual(
+      calculateForecast(input, DEFAULT_ASSUMPTIONS),
+    );
+  });
+
+  it('refuses an invalid input', () => {
+    expect(() =>
+      calculateForecast(
+        { ...inputWith([]), horizonDays: 3 as never },
+        DEFAULT_ASSUMPTIONS,
+      ),
+    ).toThrow(/horizonDays/);
   });
 });

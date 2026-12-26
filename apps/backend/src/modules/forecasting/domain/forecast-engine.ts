@@ -7,12 +7,13 @@ import {
   meetsConfidence,
   type ForecastAssumptions,
 } from './forecast-assumptions.js';
-import type {
-  ForecastEvent,
-  ForecastHorizon,
-  ForecastInput,
+import {
+  forecastInputProblems,
+  type ForecastEvent,
+  type ForecastHorizon,
+  type ForecastInput,
 } from './forecast-input.js';
-import type { ForecastPointResult } from './forecast-output.js';
+import type { ForecastPointResult, ForecastResult } from './forecast-output.js';
 
 const DAY_MS = 86_400_000;
 
@@ -255,4 +256,54 @@ export function negativeBalance(
   points: readonly ForecastPointResult[],
 ): ThresholdBreach | null {
   return firstBelow(points, 0n);
+}
+
+/**
+ * Insufficient-funds detection (Task 5.3.8): under BELOW_ZERO the money
+ * runs out; under BELOW_SAFETY_BUFFER the balance dips under the minimum
+ * the user wants to keep.
+ */
+export function insufficientFunds(
+  points: readonly ForecastPointResult[],
+  assumptions: ForecastAssumptions,
+): ThresholdBreach | null {
+  return firstBelow(
+    points,
+    assumptions.shortfallRule === 'BELOW_SAFETY_BUFFER'
+      ? assumptions.safetyBuffer
+      : 0n,
+  );
+}
+
+/**
+ * The deterministic forecast: the same input and assumptions always give
+ * the same result. Pure, so it can be re-run from a stored snapshot.
+ */
+export function calculateForecast(
+  input: ForecastInput,
+  assumptions: ForecastAssumptions,
+): ForecastResult {
+  const problems = forecastInputProblems(input);
+  if (problems.length > 0) {
+    throw new RangeError(`Invalid forecast input: ${problems.join('; ')}`);
+  }
+  const income = selectIncome(input, assumptions);
+  const expenses = selectExpenses(input, assumptions);
+  const points = projectBalances(input, [
+    ...income.included,
+    ...expenses.included,
+  ]);
+  const lowest = lowestBalance(points);
+  const shortfall = insufficientFunds(points, assumptions);
+  return {
+    currency: input.currency,
+    startingBalance: input.openingBalance,
+    points,
+    lowestProjectedBalance: lowest.balance,
+    lowestBalanceDate: lowest.date,
+    shortfallRisk: shortfall !== null,
+    riskDate: shortfall?.date ?? null,
+    shortfallAmount: shortfall?.amount ?? 0n,
+    excludedEvents: [...income.excluded, ...expenses.excluded],
+  };
 }
