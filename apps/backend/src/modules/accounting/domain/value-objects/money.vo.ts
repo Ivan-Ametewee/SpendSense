@@ -67,6 +67,12 @@ export class Money {
     return new Money(this.amount + other.amount, this.currency);
   }
 
+  /** Subtracts money of the same currency; the result may be negative. */
+  subtract(other: Money): Money {
+    this.assertSameCurrency(other);
+    return new Money(this.amount - other.amount, this.currency);
+  }
+
   /** Sum of a list in one currency (zero for an empty list). */
   static sum(values: Money[], currency: string | Currency): Money {
     return values.reduce((total, m) => total.add(m), Money.zero(currency));

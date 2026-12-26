@@ -78,3 +78,29 @@ describe('Money addition', () => {
     );
   });
 });
+
+describe('Money subtraction', () => {
+  it('subtracts compatible values exactly', () => {
+    expect(
+      Money.of(500_000n, 'GHS').subtract(Money.of(120_050n, 'GHS')).amount,
+    ).toBe(379_950n);
+  });
+
+  it('can go negative (e.g. a projected shortfall)', () => {
+    expect(Money.of(100n, 'GHS').subtract(Money.of(350n, 'GHS')).amount).toBe(
+      -250n,
+    );
+  });
+
+  it('is exact where floating point is not (0.3 - 0.1)', () => {
+    expect(Money.of(30n, 'GHS').subtract(Money.of(10n, 'GHS')).amount).toBe(
+      20n,
+    );
+  });
+
+  it('refuses to subtract different currencies', () => {
+    expect(() => Money.of(1n, 'GHS').subtract(Money.of(1n, 'USD'))).toThrow(
+      CurrencyMismatchError,
+    );
+  });
+});
