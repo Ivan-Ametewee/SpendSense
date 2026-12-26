@@ -1,8 +1,10 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
+import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { AccountsService } from './accounts.service.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
+import { ListAccountsQuery } from './dto/list-accounts.query.js';
 
 @Controller('accounts')
 export class AccountsController {
@@ -14,5 +16,21 @@ export class AccountsController {
     @Body() body: CreateAccountDto,
   ) {
     return ok(await this.accounts.create(userId, body));
+  }
+
+  @Get()
+  async list(
+    @CurrentUserId() userId: string,
+    @Query() query: ListAccountsQuery,
+  ) {
+    return ok(await this.accounts.list(userId, query));
+  }
+
+  @Get(':accountId')
+  async get(
+    @CurrentUserId() userId: string,
+    @Param('accountId', ParseIdPipe) accountId: string,
+  ) {
+    return ok(await this.accounts.get(userId, accountId));
   }
 }

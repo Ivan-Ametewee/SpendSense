@@ -6,6 +6,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ChartOfAccountsService } from '../accounting/application/services/chart-of-accounts.service.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
+import type { ListAccountsQuery } from './dto/list-accounts.query.js';
 
 export interface AccountView {
   id: string;
@@ -57,6 +58,37 @@ export class AccountsService {
       throw error;
     }
   }
+
+  /** The user's accounts, oldest first, optionally filtered. */
+  async list(userId: string, query: ListAccountsQuery): Promise<AccountView[]> {
+    const accounts = await this.prisma.account.findMany({
+      where: {
+        userId,
+        isActive: query.active,
+        accountType: query.accountType,
+        currency: query.currency,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return accounts.map(toView);
+  }
+
+  /** One of the user's accounts; another user's account is a 404. */
+  async get(userId: string, accountId: string): Promise<AccountView> {
+    const account = await this.prisma.account.findFirst({
+      where: { id: accountId, userId },
+    });
+    if (!account) throw notFound();
+    return toView(account);
+  }
+}
+
+function notFound() {
+  return new AppException(
+    ErrorCode.RESOURCE_NOT_FOUND,
+    'We could not find that record.',
+    HttpStatus.NOT_FOUND,
+  );
 }
 
 function assertSupportedCurrency(currency: string) {

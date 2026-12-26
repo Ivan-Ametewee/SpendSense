@@ -132,3 +132,91 @@ describe('POST /api/v1/accounts', () => {
       .send({ name: 'Cash', accountType: 'CASH', currency: 'GHS' })
       .expect(401));
 });
+
+describe('GET /api/v1/accounts', () => {
+  async function userWithAccounts() {
+    const me = await userWithProfile();
+    const make = (name: string, accountType: string) =>
+      createAccount(me.token, { name, accountType, currency: 'GHS' }).expect(
+        201,
+      );
+    const cash = (await make('Wallet', 'CASH')).body.data;
+    const bank = (await make('GCB', 'BANK')).body.data;
+    const momo = (await make('MTN MoMo', 'MOBILE_MONEY')).body.data;
+    await ctx.prisma.account.update({
+      where: { id: bank.id },
+      data: { isActive: false },
+    });
+    return { me, cash, bank, momo };
+  }
+  const list = (token: string, query = '') =>
+    http()
+      .get(`/api/v1/accounts${query}`)
+      .set('Authorization', `Bearer ${token}`);
+
+  it("lists only the user's own accounts, oldest first", async () => {
+    const { me, cash, bank, momo } = await userWithAccounts();
+    await userWithAccounts(); // someone else's
+    const res = await list(me.token).expect(200);
+    expect(res.body.data.map((a: { id: string }) => a.id)).toEqual([
+      cash.id,
+      bank.id,
+      momo.id,
+    ]);
+  });
+
+  it.each([
+    ['?active=true', ['Wallet', 'MTN MoMo']],
+    ['?active=false', ['GCB']],
+    ['?accountType=MOBILE_MONEY', ['MTN MoMo']],
+    ['?currency=GHS&accountType=CASH', ['Wallet']],
+    ['?currency=USD', []],
+  ])('filters with %s', async (query, names) => {
+    const { me } = await userWithAccounts();
+    const res = await list(me.token, query).expect(200);
+    expect(res.body.data.map((a: { name: string }) => a.name)).toEqual(names);
+  });
+
+  it.each(['?active=yes', '?accountType=CRYPTO', '?userId=x'])(
+    'rejects an invalid filter %s (400)',
+    async (query) => {
+      const { me } = await userWithAccounts();
+      await list(me.token, query).expect(400);
+    },
+  );
+
+  it('returns an empty list for a user with no accounts', async () => {
+    const me = await userWithProfile();
+    expect((await list(me.token).expect(200)).body.data).toEqual([]);
+  });
+});
+
+describe('GET /api/v1/accounts/:accountId', () => {
+  it("returns one of the user's accounts", async () => {
+    const me = await userWithProfile();
+    const created = (
+      await createAccount(me.token, {
+        name: 'Wallet',
+        accountType: 'CASH',
+        currency: 'GHS',
+      }).expect(201)
+    ).body.data;
+    const res = await http()
+      .get(`/api/v1/accounts/${created.id}`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .expect(200);
+    expect(res.body.data).toEqual(created);
+  });
+
+  it.each(['not-a-uuid', crypto.randomUUID()])(
+    'answers 404 for an unknown id (%s)',
+    async (id) => {
+      const me = await userWithProfile();
+      const res = await http()
+        .get(`/api/v1/accounts/${id}`)
+        .set('Authorization', `Bearer ${me.token}`)
+        .expect(404);
+      expect(res.body.error.code).toBe('RESOURCE_NOT_FOUND');
+    },
+  );
+});

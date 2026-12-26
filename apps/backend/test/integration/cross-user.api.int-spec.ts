@@ -26,6 +26,16 @@ beforeAll(async () => {
 });
 afterAll(() => ctx.close());
 
+/** One of Bob's financial accounts. */
+async function bobAccountId() {
+  const res = await request(ctx.app.getHttpServer())
+    .post('/api/v1/accounts')
+    .set('Authorization', `Bearer ${bob.token}`)
+    .send({ name: "Bob's wallet", accountType: 'CASH', currency: 'GHS' })
+    .expect(201);
+  return res.body.data.id as string;
+}
+
 const server = () => ctx.app.getHttpServer();
 const asAlice = (r: request.Test) =>
   r.set('Authorization', `Bearer ${alice.token}`);
@@ -80,5 +90,21 @@ describe('Cross-user access', () => {
       .get('/api/v1/users/me')
       .set('Authorization', `Bearer ${forged}`)
       .expect(401);
+  });
+
+  it("cannot read another user's account by id (404, not 403)", async () => {
+    const id = await bobAccountId();
+    const res = await asAlice(
+      request(server()).get(`/api/v1/accounts/${id}`),
+    ).expect(404);
+    expect(res.body.error.code).toBe('RESOURCE_NOT_FOUND');
+  });
+
+  it("never lists another user's accounts", async () => {
+    const id = await bobAccountId();
+    const res = await asAlice(request(server()).get('/api/v1/accounts')).expect(
+      200,
+    );
+    expect(res.body.data.map((a: { id: string }) => a.id)).not.toContain(id);
   });
 });
