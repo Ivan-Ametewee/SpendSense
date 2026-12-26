@@ -49,3 +49,32 @@ describe('Money', () => {
     expect(a.isPositive()).toBe(true);
   });
 });
+
+describe('Money addition', () => {
+  it('adds compatible values exactly', () => {
+    const total = Money.of(2_550n, 'GHS').add(Money.of(150_000n, 'GHS'));
+    expect(total.equals(Money.of(152_550n, 'GHS'))).toBe(true);
+  });
+
+  it('does not mutate its operands', () => {
+    const a = Money.of(1n, 'GHS');
+    a.add(Money.of(2n, 'GHS'));
+    expect(a.amount).toBe(1n);
+  });
+
+  it('refuses to add different currencies', () => {
+    expect(() => Money.of(1n, 'GHS').add(Money.of(1n, 'USD'))).toThrow(
+      CurrencyMismatchError,
+    );
+  });
+
+  it('sums lists, including an empty list', () => {
+    expect(
+      Money.sum([Money.of(1n, 'GHS'), Money.of(2n, 'GHS')], 'GHS').amount,
+    ).toBe(3n);
+    expect(Money.sum([], 'GHS').isZero()).toBe(true);
+    expect(() => Money.sum([Money.of(1n, 'USD')], 'GHS')).toThrow(
+      CurrencyMismatchError,
+    );
+  });
+});
