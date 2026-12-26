@@ -36,6 +36,12 @@ enum NormalBalance {
   CREDIT
 }
 
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -53,6 +59,7 @@ model User {
   preference     UserPreference?
   accounts       Account[]
   ledgerAccounts LedgerAccount[]
+  journalEntries JournalEntry[]
 
   @@map("users")
 }
@@ -138,4 +145,34 @@ model LedgerAccount {
   @@unique([userId, code])
   @@index([userId, accountType])
   @@map("ledger_accounts")
+}
+
+/// Double-entry accounting record for one business transaction.
+/// Posted entries are never edited; corrections are new reversing entries.
+model JournalEntry {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  /// The business transaction this entry posts (FK added with Transaction).
+  transactionId String @unique @map("transaction_id") @db.Uuid
+
+  description String?
+  status      JournalEntryStatus @default(DRAFT)
+  currency    String             @db.VarChar(3)
+
+  entryDate DateTime  @map("entry_date") @db.Timestamptz(3)
+  postedAt  DateTime? @map("posted_at") @db.Timestamptz(3)
+
+  /// Set on a reversing entry: the entry it reverses.
+  reversalOfId String? @unique @map("reversal_of_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User          @relation(fields: [userId], references: [id])
+  reversalOf JournalEntry? @relation("JournalReversal", fields: [reversalOfId], references: [id])
+  reversedBy JournalEntry? @relation("JournalReversal")
+
+  @@index([userId, entryDate])
+  @@index([userId, status])
+  @@map("journal_entries")
 }
