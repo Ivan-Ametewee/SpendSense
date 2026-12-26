@@ -8,7 +8,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, and Phase 4.1 (summary calculations).** Every task is committed on `main` and pushed, with all checks green at the last full run: 272 unit, 18 e2e and 521 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, and all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`).** Every task is committed on `main` and pushed, with all checks green at the last full run: 302 unit, 18 e2e and 551 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -26,7 +26,7 @@ Nothing is left on a branch.
 **☕ Where to start (10 minutes):**
 1. Skim the Decisions below. Most worth a look: debt accounting (debts that predate the books), CUSTOM frequency, the commitment anchor, and goals not linked to accounts.
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Next up: Phase 4.2 (spending analysis), then 4.3 (`GET /financial-overview`).
+3. Try `GET /api/v1/financial-overview`; the Phase 4 decisions explain each figure (especially `availableFunds`). Next up: Phase 5.
 
 **Phase 2 test coverage map (2.6.x):**
 
@@ -83,6 +83,16 @@ Nothing is left on a branch.
 | 4.1.5 Savings balance | ✅ | dc4aa0d | |
 | 4.1.6 Debt summary | ✅ | 88fd313 | |
 | 4.1.7 Upcoming commitments | ✅ | 775750e | |
+| 4.2.1 Spending by category | ✅ | 00acb6e | uncategorized is its own row |
+| 4.2.2 Spending by period | ✅ | 379aa51 | day / ISO week / month, zero-filled |
+| 4.2.3 Income by period | ✅ | 11a40a1 | |
+| 4.2.4 Period comparison | ✅ | c828a5d | |
+| 4.2.5 Spending trend | ✅ | b748e52 | least squares, 5% flat band |
+| 4.3.1 Overview service | ✅ | df81306 | |
+| 4.3.2 `GET /financial-overview` | ✅ | bf72a4f | |
+| 4.3.3 Date-range filters | ✅ | b616a89 | + `/summary?period=` |
+| 4.3.4 Category breakdown | ✅ | 159f31b | `/breakdown` |
+| 4.3.5 Reconciliation tests | ✅ | 14e373d | independent SQL + hand-checked figures |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -169,6 +179,29 @@ Nothing is left on a branch.
   - **Net cash flow = income − expenses.** Saving, borrowing and repaying principal aren't cash flow.
   - Periods are half-open UTC ranges, so a boundary instant is counted exactly once. **UTC, not the user's timezone:** the preference exists, but nothing uses it yet. Worth revisiting when the app has real Ghana users (GMT = UTC, so no difference today).
   - Upcoming commitments = unpaid bill occurrences due within N days (default 30) plus overdue ones, excluding paused commitments.
+- **Spending analysis (4.2)** is `SpendingAnalysisService`, also built on the 4000/5000 ledger lines, so its rows always add up to the 4.1 totals.
+  - Category rows come from the transaction's category. Uncategorized spending (including loan interest) is a row of its own; a category that nets to zero (for example, reversed) is dropped.
+  - Buckets are UTC days, **ISO weeks starting Monday** (the `weekStartsOn` preference isn't used yet, same as timezone), or months. Every bucket is returned, zero-filled. The edge buckets are clipped to the period, and there are at most 400 buckets.
+  - **Comparison:** whole calendar months compare with the preceding months (December vs November, even though their lengths differ); any other range compares with the same-length window just before it. Percent change is `null` when the previous value is 0, rather than infinite.
+  - **Trend:** least-squares slope of the bucket totals. It's UP or DOWN only when the fitted change across the series is at least 5% of the average, otherwise FLAT. It's INSUFFICIENT_DATA with fewer than 3 buckets. It's a simple rule that can be tuned later.
+- **Financial overview (4.3):**
+  - **`availableFunds` = liquid assets − upcoming obligations**, where obligations are unpaid *mandatory* bills and owed-debt balances due within 30 days or overdue.
+    - Savings sit in their own accounts, outside liquid assets, so they're never subtracted twice.
+    - A paid bill is no longer unpaid, so it isn't counted twice either.
+    - Optional and paused bills are excluded.
+    - Owed debts with no due date or a later one count in liabilities, not in obligations.
+    - The figure may be negative. **The safety buffer is reported, not subtracted.** Subtracting it belongs to the safe-to-spend calculation in a later phase (architecture §10.6), and doing it here too would count it twice.
+  - **Net worth** = every account balance (including OTHER) + money lent − money owed.
+  - Response: the spec's flat fields for the **default currency**; other currencies go under `otherCurrencies` and are never converted. Fields I added:
+    - `moneyOwedToYou` (receivables are part of net worth but not of liabilities)
+    - `obligationsUntil`
+    - a per-figure `basis` (ACTUAL / PLANNED / DERIVED / SETTING), to meet the "distinguish actual, planned and estimated" rule
+    - `range`
+    - `dataFreshness: CURRENT`, since everything is computed live; snapshots come later.
+  - Date ranges are inclusive calendar days. Both dates or neither; otherwise 400.
+  - `/summary` uses calendar periods (this ISO week, month, quarter or year) against the previous one.
+  - `/breakdown` defaults to EXPENSE for this month. Percentages are rounded to 2 dp and may not add to exactly 100; amounts stay exact.
+  - Only GHS is supported today (`INVALID_CURRENCY` for others), so the multi-currency paths are covered by unit tests only.
 
 ## Task log
 
