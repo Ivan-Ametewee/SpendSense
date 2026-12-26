@@ -326,3 +326,76 @@ describe('Savings balance (Task 4.1.5)', () => {
     expect(plain(await summary.savingsBalance(me.id))).toEqual({});
   });
 });
+
+describe('Outstanding debt summary (Task 4.1.6)', () => {
+  const debt = (u: User, body: object) =>
+    as(u, http().post('/api/v1/debts'))
+      .send({ currency: 'GHS', ...body })
+      .expect(201)
+      .then((r) => r.body.data.id as string);
+
+  it('sums what is owed and lent separately, net of principal repaid', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '500000');
+    const loan = await debt(me, {
+      name: 'Loan',
+      type: 'MONEY_OWED',
+      principalAmount: '200000',
+    });
+    await debt(me, {
+      name: 'Phone',
+      type: 'MONEY_OWED',
+      principalAmount: '30000',
+    });
+    await debt(me, {
+      name: 'Kofi',
+      type: 'MONEY_LENT',
+      principalAmount: '20000',
+      accountId: bank,
+    });
+    await as(me, http().post(`/api/v1/debts/${loan}/payments`))
+      .send({
+        accountId: bank,
+        amount: '55000',
+        interestAmount: '5000',
+        currency: 'GHS',
+      })
+      .expect(201);
+    const s = await summary.debtSummary(me.id);
+    expect([plain(s.owed), plain(s.lent)]).toEqual([
+      { GHS: 180000n },
+      { GHS: 20000n },
+    ]);
+  });
+
+  it('settled debts count as zero, and a reversed repayment counts again', async () => {
+    const me = await userWithProfile();
+    const bank = await account(me, 'BANK', '500000');
+    const loan = await debt(me, {
+      name: 'Loan',
+      type: 'MONEY_OWED',
+      principalAmount: '50000',
+    });
+    const paid = (
+      await as(me, http().post(`/api/v1/debts/${loan}/payments`))
+        .send({ accountId: bank, amount: '50000', currency: 'GHS' })
+        .expect(201)
+    ).body.data;
+    expect(plain((await summary.debtSummary(me.id)).owed)).toEqual({ GHS: 0n });
+    await as(
+      me,
+      http().post(`/api/v1/transactions/${paid.transactionId}/reverse`),
+    )
+      .send({})
+      .expect(201);
+    expect(plain((await summary.debtSummary(me.id)).owed)).toEqual({
+      GHS: 50000n,
+    });
+  });
+
+  it('is empty without debts', async () => {
+    const me = await userWithProfile();
+    const s = await summary.debtSummary(me.id);
+    expect([plain(s.owed), plain(s.lent)]).toEqual([{}, {}]);
+  });
+});

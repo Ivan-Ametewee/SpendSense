@@ -4,6 +4,7 @@ import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LedgerBalanceService } from '../accounting/application/services/ledger-balance.service.js';
 import { SystemAccountCode } from '../accounting/domain/chart-of-accounts.js';
+import { debtBalances } from '../debts/debt-balances.js';
 import type { Period } from './domain/period.js';
 import {
   subtractByCurrency,
@@ -120,6 +121,38 @@ export class FinancialSummaryService {
    */
   savingsBalance(userId: string, db: DbClient = this.prisma) {
     return this.accountBalances(userId, ['SAVINGS'], db);
+  }
+
+  /**
+   * Outstanding debt summary (Task 4.1.6): what the user still owes and is
+   * still owed, per currency, derived from recorded repayments. Kept apart:
+   * money owed to the user does not cancel money they owe.
+   */
+  async debtSummary(
+    userId: string,
+    db: DbClient = this.prisma,
+  ): Promise<{ owed: CurrencyTotals; lent: CurrencyTotals }> {
+    const debts = await db.debt.findMany({
+      where: { userId, status: { not: 'CANCELLED' } },
+      select: {
+        id: true,
+        type: true,
+        currency: true,
+        principalAmount: true,
+        status: true,
+      },
+    });
+    const balances = await debtBalances(db, debts);
+    const outstanding = (type: string) =>
+      sumByCurrency(
+        debts
+          .filter((d) => d.type === type)
+          .map((d) => ({
+            currency: d.currency,
+            amount: balances.get(d.id)?.outstanding ?? 0n,
+          })),
+      );
+    return { owed: outstanding('MONEY_OWED'), lent: outstanding('MONEY_LENT') };
   }
 
   /** Sum of the ledger balances of the user's accounts of these types. */
