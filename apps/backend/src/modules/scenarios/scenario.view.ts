@@ -48,3 +48,65 @@ export function toScenarioView(s: StoredScenario) {
     updatedAt: s.updatedAt,
   };
 }
+
+interface StoredResult {
+  id: string;
+  baselineMinimumBalance: bigint;
+  scenarioMinimumBalance: bigint;
+  difference: bigint;
+  safetyBufferBreached: boolean;
+  resultData: unknown;
+  calculatedAt: Date;
+}
+
+interface ResultData {
+  snapshotId: string;
+  currency: string;
+  horizonDays: number;
+  engineVersion: string;
+  baselineRiskDate: string | null;
+  scenarioRiskDate: string | null;
+  affectedCommitments: unknown[];
+  assumptionText: string[];
+  events: unknown[];
+  points: unknown[];
+}
+
+/** A scenario result as in api-specification.md §17.1. */
+export function toScenarioResultView(
+  scenarioId: string,
+  r: StoredResult,
+  options: { points?: boolean } = {},
+) {
+  const d = r.resultData as ResultData;
+  return {
+    resultId: r.id,
+    scenarioId,
+    snapshotId: d.snapshotId,
+    currency: d.currency,
+    horizonDays: d.horizonDays,
+    baselineMinimumBalance: r.baselineMinimumBalance.toString(),
+    scenarioMinimumBalance: r.scenarioMinimumBalance.toString(),
+    difference: r.difference.toString(),
+    safetyBufferBreached: r.safetyBufferBreached,
+    baselineRiskDate: d.baselineRiskDate,
+    scenarioRiskDate: d.scenarioRiskDate,
+    affectedCommitments: d.affectedCommitments,
+    assumptions: d.assumptionText,
+    /** The events this result was calculated from. */
+    events: d.events,
+    engineVersion: d.engineVersion,
+    ...(options.points ? { points: d.points } : {}),
+    calculatedAt: r.calculatedAt,
+  };
+}
+
+export function toScenarioWithResultView(
+  s: StoredScenario & { results?: StoredResult[] },
+) {
+  const latest = s.results?.[0];
+  return {
+    ...toScenarioView(s),
+    latestResult: latest ? toScenarioResultView(s.id, latest) : null,
+  };
+}

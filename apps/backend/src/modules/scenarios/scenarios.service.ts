@@ -16,6 +16,12 @@ const withEvents = {
   events: { orderBy: { position: 'asc' as const } },
 };
 
+/** Events plus the most recent result. */
+export const withLatestResult = {
+  ...withEvents,
+  results: { orderBy: { calculatedAt: 'desc' as const }, take: 1 },
+};
+
 /**
  * Saved scenarios (Phase 6.1). Scenario data lives only in the scenario
  * tables: nothing here touches accounts, transactions or the ledger.
@@ -51,7 +57,7 @@ export class ScenariosService {
     return this.prisma.scenario.findMany({
       where: { userId, isSaved: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: withEvents,
+      include: withLatestResult,
     });
   }
 
@@ -59,7 +65,7 @@ export class ScenariosService {
   async get(userId: string, scenarioId: string) {
     const scenario = await this.prisma.scenario.findFirst({
       where: { id: scenarioId, userId },
-      include: withEvents,
+      include: withLatestResult,
     });
     if (!scenario) throw notFound('We could not find that scenario.');
     return scenario;

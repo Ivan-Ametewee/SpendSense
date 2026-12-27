@@ -12,27 +12,53 @@ import { ok } from '../../common/http/api-response.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { CreateScenarioDto } from './dto/create-scenario.dto.js';
 import { UpdateScenarioDto } from './dto/update-scenario.dto.js';
-import { toScenarioView } from './scenario.view.js';
+import { ScenarioSimulationService } from './scenario-simulation.service.js';
+import { toScenarioView, toScenarioWithResultView } from './scenario.view.js';
 import { ScenariosService } from './scenarios.service.js';
 
 /** Financial time travel (spec §17). Hypothetical only. */
 @Controller('scenarios')
 export class ScenariosController {
-  constructor(private readonly scenarios: ScenariosService) {}
+  constructor(
+    private readonly scenarios: ScenariosService,
+    private readonly simulation: ScenarioSimulationService,
+  ) {}
 
-  /** Saves a scenario (§17.3). */
+  /** Saves and calculates a scenario (§17.3). */
   @Post()
   async create(
     @CurrentUserId() userId: string,
     @Body() body: CreateScenarioDto,
   ) {
-    return ok(toScenarioView(await this.scenarios.create(userId, body)));
+    const scenario = await this.createCalculated(userId, body, true);
+    return ok(toScenarioWithResultView(scenario));
+  }
+
+  /**
+   * Creates and calculates a scenario; if it cannot be simulated, nothing
+   * is kept and the validation error is returned.
+   */
+  private async createCalculated(
+    userId: string,
+    body: CreateScenarioDto,
+    isSaved: boolean,
+  ) {
+    const created = await this.scenarios.create(userId, body, isSaved);
+    try {
+      await this.simulation.calculate(created);
+    } catch (error) {
+      await this.scenarios.remove(userId, created.id);
+      throw error;
+    }
+    return this.scenarios.get(userId, created.id);
   }
 
   /** Saved scenarios (§17.4). */
   @Get()
   async list(@CurrentUserId() userId: string) {
-    return ok((await this.scenarios.list(userId)).map(toScenarioView));
+    return ok(
+      (await this.scenarios.list(userId)).map(toScenarioWithResultView),
+    );
   }
 
   /** One scenario (§17.5). */
@@ -41,7 +67,9 @@ export class ScenariosController {
     @CurrentUserId() userId: string,
     @Param('scenarioId', ParseIdPipe) scenarioId: string,
   ) {
-    return ok(toScenarioView(await this.scenarios.get(userId, scenarioId)));
+    return ok(
+      toScenarioWithResultView(await this.scenarios.get(userId, scenarioId)),
+    );
   }
 
   @Patch(':scenarioId')

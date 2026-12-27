@@ -341,22 +341,25 @@ describe('Scenario result persistence (Task 6.2.9)', () => {
     expect(points.at(-1)!.scenarioBalance).toBe('-10000'); // the salary left the horizon
   });
 
-  it('refuses events the snapshot cannot support', async () => {
-    const { me, post } = await household();
+  it('refuses events the snapshot cannot support, keeping nothing', async () => {
+    const { me } = await household();
     const other = await household();
-    const s = await post('/api/v1/scenarios', {
-      name: 'Bad',
-      events: [
-        {
-          type: 'INCOME_DELAY',
-          delayDays: 3,
-          parameters: { expectedIncomeId: other.salary.id },
-        },
-      ],
-    });
-    await expect(run(me.id, s.scenarioId)).rejects.toMatchObject({
-      status: 422,
-    });
+    const res = await as(me, http().post('/api/v1/scenarios'))
+      .send({
+        name: 'Bad',
+        events: [
+          {
+            type: 'INCOME_DELAY',
+            delayDays: 3,
+            parameters: { expectedIncomeId: other.salary.id },
+          },
+        ],
+      })
+      .expect(422);
+    expect(res.body.error.code).toBe('SCENARIO_VALIDATION_FAILED');
+    expect(await ctx.prisma.scenario.count({ where: { userId: me.id } })).toBe(
+      0,
+    );
   });
 
   it('is reproducible and unaffected by later real changes', async () => {
@@ -378,5 +381,44 @@ describe('Scenario result persistence (Task 6.2.9)', () => {
     const second = await run(me.id, s.scenarioId);
     expect(second.scenarioMinimumBalance).toBe(first.scenarioMinimumBalance);
     expect(second.resultData).toEqual(first.resultData);
+  });
+});
+
+describe('Scenario creation endpoint (Task 6.3.1)', () => {
+  it('saves and calculates, returning the latest result', async () => {
+    const { me, post } = await household();
+    const s = await post('/api/v1/scenarios', {
+      name: 'Phone',
+      events: [phone()],
+    });
+    expect(s.latestResult).toMatchObject({
+      scenarioId: s.scenarioId,
+      snapshotId: s.snapshotId,
+      currency: 'GHS',
+      baselineMinimumBalance: '20000',
+      scenarioMinimumBalance: '-60000',
+      difference: '-80000',
+      safetyBufferBreached: true,
+      baselineRiskDate: null,
+      scenarioRiskDate: day(5),
+      assumptions: expect.arrayContaining([
+        'Existing expected income remains unchanged.',
+      ]),
+    });
+    const listed = (await as(me, http().get('/api/v1/scenarios')).expect(200))
+      .body.data;
+    expect(listed[0].latestResult.resultId).toBe(s.latestResult.resultId);
+  });
+
+  it('refuses past or out-of-horizon dates (422) and keeps nothing', async () => {
+    const { me } = await household();
+    for (const date of [day(-1), day(30)]) {
+      await as(me, http().post('/api/v1/scenarios'))
+        .send({ name: 'X', events: [phone(date)] })
+        .expect(422);
+    }
+    expect(await ctx.prisma.scenario.count({ where: { userId: me.id } })).toBe(
+      0,
+    );
   });
 });
