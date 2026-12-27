@@ -232,6 +232,7 @@ model User {
   snapshots          FinancialSnapshot[]
   forecasts          Forecast[]
   affordability      AffordabilityAssessment[]
+  resilience         ResilienceSnapshot[]
   conversations      Conversation[]
   notifications      Notification[]
   auditLogs          AuditLog[]
@@ -1005,6 +1006,36 @@ model AffordabilityAssessment {
   @@index([userId, calculatedAt])
   @@index([snapshotId])
   @@map("affordability_assessments")
+}
+
+/// Resilience indicators as calculated at one moment (spec §19). Each is
+/// null when it was unavailable; explanationData holds statuses,
+/// formulas, reasons and recommendations.
+model ResilienceSnapshot {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  currency String @db.VarChar(3)
+
+  /// Months of near-term bills the savings cover.
+  emergencyFundCoverage Decimal? @map("emergency_fund_coverage") @db.Decimal(8, 2)
+  /// Liquid balance / near-term bills (ratio).
+  obligationCoverage    Decimal? @map("obligation_coverage") @db.Decimal(8, 2)
+  /// % of near-term expected income that is not highly certain.
+  incomeReliability     Decimal? @map("income_reliability") @db.Decimal(8, 2)
+  /// Near-term repayments as % of liquid balance + expected income.
+  debtPressure          Decimal? @map("debt_pressure") @db.Decimal(8, 2)
+  /// % of forecast days below the safety buffer.
+  cashFlowStability     Decimal? @map("cash_flow_stability") @db.Decimal(8, 2)
+
+  explanationData Json @map("explanation_data")
+
+  calculatedAt DateTime @default(now()) @map("calculated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, calculatedAt])
+  @@map("resilience_snapshots")
 }
 
 model Conversation {

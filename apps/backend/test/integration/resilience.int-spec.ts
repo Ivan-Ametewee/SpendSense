@@ -1,0 +1,153 @@
+import request from 'supertest';
+import { ResilienceService } from '../../src/modules/resilience/resilience.service.js';
+import { createApiApp } from './api-app.js';
+
+let ctx: Awaited<ReturnType<typeof createApiApp>>;
+beforeAll(async () => {
+  ctx = await createApiApp();
+});
+afterAll(() => ctx.close());
+
+const http = () => request(ctx.app.getHttpServer());
+type User = Awaited<ReturnType<typeof ctx.newUser>>;
+const as = (u: User, r: request.Test) =>
+  r.set('Authorization', `Bearer ${u.token}`);
+const DAY = 86_400_000;
+const day = (offset: number) =>
+  new Date(Math.floor(Date.now() / DAY) * DAY + offset * DAY)
+    .toISOString()
+    .slice(0, 10);
+
+async function newUser() {
+  const me = await ctx.newUser();
+  await as(me, http().post('/api/v1/users/me')).send({}).expect(201);
+  const post = (path: string, body: object) =>
+    as(me, http().post(path))
+      .send(body)
+      .then((r) => {
+        if (r.status !== 201 && r.status !== 200) {
+          throw new Error(`${path}: ${r.status} ${JSON.stringify(r.body)}`);
+        }
+        return r.body.data;
+      });
+  return { me, post };
+}
+
+/**
+ * MoMo 120000, savings 150000; rent 100000 on day 5, a 50000 loan due on
+ * day 10, salary 300000 (HIGH) on day 25.
+ */
+async function household() {
+  const u = await newUser();
+  await u.post('/api/v1/accounts', {
+    name: 'MoMo',
+    accountType: 'MOBILE_MONEY',
+    currency: 'GHS',
+    openingBalance: '120000',
+  });
+  await u.post('/api/v1/accounts', {
+    name: 'Savings',
+    accountType: 'SAVINGS',
+    currency: 'GHS',
+    openingBalance: '150000',
+  });
+  await u.post('/api/v1/commitments', {
+    name: 'Rent',
+    amount: '100000',
+    currency: 'GHS',
+    frequency: 'ONE_TIME',
+    nextDueDate: day(5),
+  });
+  await u.post('/api/v1/debts', {
+    name: 'Loan from Ama',
+    type: 'MONEY_OWED',
+    principalAmount: '50000',
+    currency: 'GHS',
+    dueDate: day(10),
+  });
+  await u.post('/api/v1/expected-income', {
+    amount: '300000',
+    currency: 'GHS',
+    expectedDate: day(25),
+    confidence: 'HIGH',
+  });
+  return u;
+}
+
+const assess = (userId: string) =>
+  ctx.app.get(ResilienceService).assess(userId);
+
+describe('Resilience assessment persistence (Task 7.2.7)', () => {
+  it('stores each indicator with its formula and the recommendations', async () => {
+    const { me } = await household();
+    const r = await assess(me.id);
+    expect({
+      emergency: r.emergencyFundCoverage?.toString(),
+      obligation: r.obligationCoverage?.toString(),
+      income: r.incomeReliability?.toString(),
+      debt: r.debtPressure?.toString(),
+      stability: r.cashFlowStability?.toString(),
+    }).toEqual({
+      emergency: '1',
+      obligation: '0.8',
+      income: '0',
+      debt: '11.9',
+      stability: '16.66',
+    });
+    const data = r.explanationData as {
+      indicators: Record<string, { status: string; formula: string }>;
+      availableLiquidFunds: string;
+      recommendations: { indicator: string }[];
+    };
+    expect(
+      Object.fromEntries(
+        Object.entries(data.indicators).map(([k, v]) => [k, v.status]),
+      ),
+    ).toEqual({
+      upcomingObligationCoverage: 'NOT_COVERED',
+      emergencyFundCoverageMonths: 'MONTHS',
+      incomeReliability: 'HIGH',
+      debtPressure: 'LOW',
+      cashFlowStability: 'AT_RISK',
+    });
+    expect(data.indicators.debtPressure.formula).toContain(
+      'Debt repayments due in the next 30 days',
+    );
+    expect(data.availableLiquidFunds).toBe('-30000');
+    expect(data.recommendations.map((x) => x.indicator)).toEqual([
+      'upcomingObligationCoverage',
+      'emergencyFundCoverageMonths',
+      'cashFlowStability',
+    ]);
+  });
+
+  it('marks indicators unavailable rather than inventing them', async () => {
+    const { me } = await newUser();
+    const r = await assess(me.id);
+    expect([
+      r.emergencyFundCoverage,
+      r.obligationCoverage,
+      r.incomeReliability,
+      r.debtPressure,
+      r.cashFlowStability,
+    ]).toEqual([null, null, null, null, null]);
+    const data = r.explanationData as {
+      indicators: Record<string, { status: string; reason: string }>;
+    };
+    expect(
+      Object.values(data.indicators).every(
+        (i) => i.status === 'UNAVAILABLE' && i.reason,
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps a history, newest first, per user', async () => {
+    const { me } = await household();
+    const first = await assess(me.id);
+    const second = await assess(me.id);
+    const other = await newUser();
+    await assess(other.me.id);
+    const history = await ctx.app.get(ResilienceService).history(me.id, 10);
+    expect(history.map((h) => h.id)).toEqual([second.id, first.id]);
+  });
+});

@@ -20,6 +20,7 @@ export const OWNED_RESOURCES = [
   'financialSnapshot',
   'forecast',
   'affordabilityAssessment',
+  'resilienceSnapshot',
   'conversation',
   'notification',
 ] as const;
