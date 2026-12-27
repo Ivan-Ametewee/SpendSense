@@ -328,3 +328,31 @@ describe('Optional income exclusion (Task 5.4.3)', () => {
       .expect(400);
   });
 });
+
+describe('Delayed income assumptions (Task 5.4.4)', () => {
+  it('shifts income later and records the delay', async () => {
+    const { me } = await household();
+    const res = await as(me, http().post('/api/v1/cash-flow/forecast'))
+      .send({ horizonDays: 30, incomeDelayDays: 5 })
+      .expect(201);
+    const data = res.body.data;
+    expect(data.assumptions.incomeDelayDays).toBe(5);
+    const inflows = data.points.filter(
+      (p: { projectedInflow: string }) => p.projectedInflow !== '0',
+    );
+    expect(inflows).toEqual([
+      expect.objectContaining({ date: day(15), projectedInflow: '150000' }),
+    ]);
+    const short = await as(me, http().post('/api/v1/cash-flow/forecast'))
+      .send({ horizonDays: 14, incomeDelayDays: 5 })
+      .expect(201);
+    expect(
+      short.body.data.points.every(
+        (p: { projectedInflow: string }) => p.projectedInflow === '0',
+      ),
+    ).toBe(true);
+    await as(me, http().post('/api/v1/cash-flow/forecast'))
+      .send({ incomeDelayDays: -1 })
+      .expect(400);
+  });
+});

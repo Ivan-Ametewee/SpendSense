@@ -96,6 +96,7 @@ export type ExclusionReason =
   | 'EXPECTED_INCOME_EXCLUDED'
   | 'BELOW_CONFIDENCE'
   | 'EXCLUDED_BY_USER'
+  | 'DELAYED_BEYOND_HORIZON'
   | 'PLANNED_EXPENSES_EXCLUDED';
 
 export interface EventSelection {
@@ -148,7 +149,7 @@ export function selectIncome(
   input: ForecastInput,
   assumptions: ForecastAssumptions,
 ): EventSelection {
-  return select(
+  const selection = select(
     input,
     input.events.filter((e) => e.direction === 'INFLOW'),
     (e) => {
@@ -167,6 +168,37 @@ export function selectIncome(
       return null;
     },
   );
+  return delayIncome(selection, input, assumptions.incomeDelayDays);
+}
+
+/**
+ * Delayed income assumption (Task 5.4.4): every counted income arrives
+ * `days` later than its projected day; income pushed past the last day is
+ * left out of this forecast.
+ */
+function delayIncome(
+  selection: EventSelection,
+  input: ForecastInput,
+  days: number,
+): EventSelection {
+  if (days === 0) return selection;
+  const last = input.startDate.getTime() + (input.horizonDays - 1) * DAY_MS;
+  const result: EventSelection = {
+    included: [],
+    excluded: [...selection.excluded],
+  };
+  for (const event of selection.included) {
+    const date = new Date(event.date.getTime() + days * DAY_MS);
+    if (date.getTime() > last) {
+      result.excluded.push({
+        event: { ...event, date },
+        reason: 'DELAYED_BEYOND_HORIZON',
+      });
+    } else {
+      result.included.push({ ...event, date });
+    }
+  }
+  return result;
 }
 
 /**

@@ -181,6 +181,22 @@ describe('selectIncome (5.3.3)', () => {
     ]);
   });
 
+  it('assumes income arrives late when asked (5.4.4)', () => {
+    const r = selectIncome(
+      inputWith([
+        ev({ amount: 1n, date: D('2027-01-02') }),
+        ev({ amount: 2n, date: D('2027-01-05') }),
+      ]),
+      { ...DEFAULT_ASSUMPTIONS, incomeDelayDays: 3 },
+    );
+    expect(r.included.map((e) => [e.amount, e.date])).toEqual([
+      [1n, D('2027-01-05')],
+    ]);
+    expect(
+      r.excluded.map((x) => [x.event.amount, x.reason, x.event.date]),
+    ).toEqual([[2n, 'DELAYED_BEYOND_HORIZON', D('2027-01-08')]]);
+  });
+
   it('without expected income, no future income counts', () => {
     const r = selectIncome(inputWith(events), {
       ...DEFAULT_ASSUMPTIONS,
@@ -386,5 +402,31 @@ describe('calculateForecast', () => {
         DEFAULT_ASSUMPTIONS,
       ),
     ).toThrow(/horizonDays/);
+  });
+});
+
+describe('delayed salary', () => {
+  it('a late salary can turn a safe month into a shortfall', () => {
+    const rent = ev({
+      type: 'COMMITMENT',
+      direction: 'OUTFLOW',
+      amount: 100_000n,
+      date: D('2027-01-04'),
+      confidence: null,
+    });
+    const salary = ev({ amount: 150_000n, date: D('2027-01-03') });
+    const input = { ...inputWith([rent, salary]), openingBalance: 50_000n };
+    expect(calculateForecast(input, DEFAULT_ASSUMPTIONS).shortfallRisk).toBe(
+      false,
+    );
+    const late = calculateForecast(input, {
+      ...DEFAULT_ASSUMPTIONS,
+      incomeDelayDays: 2,
+    });
+    expect(late).toMatchObject({
+      shortfallRisk: true,
+      riskDate: D('2027-01-04'),
+      shortfallAmount: 50_000n,
+    });
   });
 });
