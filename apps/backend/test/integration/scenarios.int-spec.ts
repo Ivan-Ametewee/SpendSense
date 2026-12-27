@@ -422,3 +422,72 @@ describe('Scenario creation endpoint (Task 6.3.1)', () => {
     );
   });
 });
+
+describe('Scenario simulation endpoint (Task 6.3.2)', () => {
+  it('returns the spec 17.1 result without adding to saved scenarios', async () => {
+    const { me } = await household();
+    const res = await as(me, http().post('/api/v1/scenarios/simulate'))
+      .send({ name: 'Buy a new phone', events: [phone()], horizonDays: 30 })
+      .expect(201);
+    expect(res.body.data).toMatchObject({
+      scenarioId: expect.any(String),
+      snapshotId: expect.any(String),
+      currency: 'GHS',
+      baselineMinimumBalance: '20000',
+      scenarioMinimumBalance: '-60000',
+      difference: '-80000',
+      safetyBufferBreached: true,
+      baselineRiskDate: null,
+      scenarioRiskDate: day(5),
+      affectedCommitments: [
+        expect.objectContaining({
+          type: 'COMMITMENT',
+          amount: '100000',
+          date: day(5),
+        }),
+      ],
+      assumptions: [
+        `GHS 800.00 is spent on ${day(2)}.`,
+        'Existing expected income remains unchanged.',
+        'Only expected income with HIGH confidence or better is counted.',
+      ],
+      calculatedAt: expect.any(String),
+    });
+    expect(res.body.data.points[2]).toEqual({
+      date: day(2),
+      baselineBalance: '120000',
+      scenarioBalance: '40000',
+    });
+    expect(
+      (await as(me, http().get('/api/v1/scenarios')).expect(200)).body.data,
+    ).toEqual([]);
+    const fetched = await as(
+      me,
+      http().get(`/api/v1/scenarios/${res.body.data.scenarioId}`),
+    ).expect(200);
+    expect(fetched.body.data.isSaved).toBe(false);
+  });
+
+  it('additional income can remove a shortfall', async () => {
+    const { me } = await household();
+    const res = await as(me, http().post('/api/v1/scenarios/simulate'))
+      .send({
+        name: 'Phone with a gig',
+        events: [
+          phone(),
+          {
+            type: 'ONE_TIME_INCOME',
+            amount: '90000',
+            currency: 'GHS',
+            eventDate: day(3),
+          },
+        ],
+      })
+      .expect(201);
+    expect(res.body.data).toMatchObject({
+      scenarioMinimumBalance: '30000',
+      scenarioRiskDate: null,
+      affectedCommitments: [],
+    });
+  });
+});

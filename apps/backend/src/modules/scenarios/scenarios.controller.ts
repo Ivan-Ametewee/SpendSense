@@ -13,7 +13,11 @@ import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { CreateScenarioDto } from './dto/create-scenario.dto.js';
 import { UpdateScenarioDto } from './dto/update-scenario.dto.js';
 import { ScenarioSimulationService } from './scenario-simulation.service.js';
-import { toScenarioView, toScenarioWithResultView } from './scenario.view.js';
+import {
+  toScenarioResultView,
+  toScenarioView,
+  toScenarioWithResultView,
+} from './scenario.view.js';
 import { ScenariosService } from './scenarios.service.js';
 
 /** Financial time travel (spec §17). Hypothetical only. */
@@ -32,6 +36,22 @@ export class ScenariosController {
   ) {
     const scenario = await this.createCalculated(userId, body, true);
     return ok(toScenarioWithResultView(scenario));
+  }
+
+  /**
+   * Simulates a scenario without saving it to the list (§17.1). The
+   * result keeps it traceable; daily baseline and scenario balances
+   * are included for charts.
+   */
+  @Post('simulate')
+  async simulate(
+    @CurrentUserId() userId: string,
+    @Body() body: CreateScenarioDto,
+  ) {
+    const scenario = await this.createCalculated(userId, body, false);
+    return ok(
+      toScenarioResultView(scenario.id, scenario.results[0], { points: true }),
+    );
   }
 
   /**
