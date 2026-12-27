@@ -24,9 +24,11 @@
 - **Backend, two small additions for the app:** reversal links on listed transactions (`febc607`), plus `?open=true` on `GET /expected-income` (`41626f8`) and on `GET /scheduled-events` (`e58bd10`). Their integration specs pass.
 - **Dashboard (12.1):** Home shows the server's overview: available to spend after upcoming bills, money in accounts, this month's income and spending, the next bills and the latest transactions.
 - **Plan tab (12.2):** the 30-day forecast as a dashed chart, an On track / Needs attention card, a daily spending guideline, and confirmed vs expected income. It also lists the assumptions in words and keeps earlier forecasts.
-- **Checks:** 206 Flutter tests; `flutter analyze` clean; the debug APK builds.
+- **What-if (12.3):** try spending, extra income or a late payment against the next 30 days. You see the effect in words and on a chart, and can save, reopen or delete what-ifs. Nothing is recorded.
+- **Affordability and resilience (12.4):** "Can I afford it?" checks a purchase. "How prepared am I?" shows bills, savings, income certainty, debt and the 90-day outlook in plain words, each with how it is worked out.
+- **Checks:** 229 Flutter tests; `flutter analyze` clean; the debug APK builds.
 - **What broke:** nothing is left broken. Test-only snags (lazy lists, finders) were fixed along the way.
-- **☕ Where to start:** still question 3 (try the app on your phone). Next up: the rest of Phase 12.
+- **☕ Where to start:** still question 3 (try the app on your phone). Next up: Phase 13, the AI coach (Flutter). The screens can be built and tested with fakes; live answers still need the OpenRouter key.
 
 **Update, 27 Dec (Phases 9 and 10):**
 - **Phase 9, notifications:** `GET /notifications` (status filter, cursor paging), `GET /notifications/:id`, `POST …/read`, `POST …/dismiss`, and `GET/PATCH /notifications/preferences` (per-kind switches, quiet hours, bill reminder lead time, DAILY/WEEKLY repeats).
@@ -213,6 +215,8 @@ Nothing is left on a branch.
 | 11.6.5-11.6.9 Debts | ✅ | 2aa2208 | |
 | 12.1.1-12.1.10 Dashboard | ✅ | ab78ec2 | |
 | 12.2.1-12.2.12 Forecast (Plan tab) | ✅ | c6aa548 | + fl_chart |
+| 12.3.1-12.3.11 What-if | ✅ | 0c79d97 | |
+| 12.4.1-12.4.8 Affordability, resilience | ✅ | ed05566 | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -432,6 +436,10 @@ Nothing is left on a branch.
   - Plan tab: every forecast calculation is stored, so the screen reuses the latest one if it is under an hour old. Recalculate and pull-to-refresh always make a new one. The "Calculated at" time is shown.
   - The chart uses doubles for drawing positions only; every label and tooltip is the exact figure. Axis labels may be shortened (12.4k), as the UI skill allows.
   - With no cash, bank or Mobile Money account, the Plan tab asks you to add one instead of showing a forecast built from nothing. (The server reports this via the allowance's INSUFFICIENT_DATA status.)
+  - What-if supports three kinds of change: spending, extra income, and expected income arriving late. The backend's other kinds (changing a bill, savings adjustments) aren't in the app yet. Labels are stored in the event parameters, which the server keeps as sent. Dates run up to 29 days ahead, inside the 30-day horizon.
+  - A saved what-if reopens recalculated against today's records, not the stored result.
+  - The Plan tab's tools card holds the three tools, so the forecast stays the screen's main content.
+  - Resilience never reads as a score: each indicator is a plain status with its formula. "Needs attention" uses amber, not red (UI skill §1.4).
   - Debts: "the money moved just now" is off by default, so an older debt doesn't change today's balances. Interest and fee splits on repayments aren't asked for yet; the whole amount counts against the principal.
 
 ## Task log
