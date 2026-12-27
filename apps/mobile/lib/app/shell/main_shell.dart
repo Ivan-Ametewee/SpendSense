@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../features/sync/presentation/providers/sync_providers.dart';
 
 /// The signed-in app frame with the bottom navigation (UI skill §5).
 /// Tabs are added as their features arrive (Transactions, Plan, Coach).
-class MainShell extends StatelessWidget {
+class MainShell extends ConsumerWidget {
   const MainShell({super.key, required this.shell});
 
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keeps offline entries syncing while signed in (Task 14.3).
+    ref.watch(syncEngineProvider);
     return Scaffold(
       body: shell,
       bottomNavigationBar: NavigationBar(

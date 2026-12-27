@@ -77,7 +77,7 @@ class ApiTransactionRepository implements TransactionRepository {
     NewTransaction input, {
     required String key,
   }) async => parseObject(
-    await _api.post('/transactions', body: _body(input), idempotencyKey: key),
+    await _api.post('/transactions', body: bodyFor(input), idempotencyKey: key),
     Transaction.fromJson,
   );
 
@@ -122,7 +122,7 @@ class ApiTransactionRepository implements TransactionRepository {
   }) async {
     final body = await _api.post(
       '/transactions/$id/correct',
-      body: {'reason': ?_text(reason), 'replacement': _body(replacement)},
+      body: {'reason': ?_text(reason), 'replacement': bodyFor(replacement)},
     );
     return parseObject(
       body,
@@ -130,7 +130,8 @@ class ApiTransactionRepository implements TransactionRepository {
     );
   }
 
-  static Map<String, Object?> _body(NewTransaction t) => {
+  /// The API body for [t]; also queued as-is for offline sync.
+  static Map<String, Object?> bodyFor(NewTransaction t) => {
     'accountId': t.accountId,
     'type': t.type.apiValue,
     'amount': t.amountMinor.toString(),

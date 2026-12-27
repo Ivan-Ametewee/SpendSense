@@ -30,6 +30,9 @@ class LocalTransactions extends Table {
   /// The device's id for the entry (Task 14.3.2).
   TextColumn get id => text()();
   TextColumn get operationId => text()();
+
+  /// Whose entry it is; only that user sees or syncs it.
+  TextColumn get userId => text()();
   TextColumn get accountId => text()();
   TextColumn get categoryId => text().nullable()();
 
@@ -52,6 +55,8 @@ class SyncQueue extends Table {
   /// Stable for the operation's life; also its idempotency key.
   TextColumn get operationId => text()();
 
+  TextColumn get userId => text()();
+
   /// e.g. CREATE_TRANSACTION.
   TextColumn get type => text()();
   TextColumn get entityId => text()();
@@ -72,8 +77,23 @@ class SyncQueue extends Table {
   Set<Column> get primaryKey => {operationId};
 }
 
+/// Small settings for sync, e.g. this install's device id.
+class KeyValues extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
 @DriftDatabase(
-  tables: [CachedAccounts, CachedCategories, LocalTransactions, SyncQueue],
+  tables: [
+    CachedAccounts,
+    CachedCategories,
+    LocalTransactions,
+    SyncQueue,
+    KeyValues,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])

@@ -6,6 +6,8 @@ import '../../../../core/network/network_providers.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../../dashboard/presentation/providers/dashboard_providers.dart';
+import '../../../sync/domain/sync.dart';
+import '../../../sync/presentation/providers/sync_providers.dart';
 import '../../data/transaction_repository.dart';
 import '../../domain/transaction.dart';
 import '../../domain/transaction_filter.dart';
@@ -110,6 +112,8 @@ final transactionProvider = FutureProvider.autoDispose
     });
 
 /// Recording and correcting; refreshes transactions and balances after.
+enum EntryOutcome { recorded, savedOffline }
+
 class TransactionActions {
   TransactionActions(this._ref);
 
@@ -126,13 +130,24 @@ class TransactionActions {
     if (id != null) _ref.invalidate(transactionProvider(id));
   }
 
-  Future<Transaction> create(
+  /// Records income or an expense. Offline it's kept on the phone and
+  /// synced later under the same [key] (Task 14.2.1).
+  Future<EntryOutcome> create(
     NewTransaction input, {
     required String key,
   }) async {
-    final t = await _repo.create(input, key: key);
+    try {
+      await _repo.create(input, key: key);
+    } on AppFailure catch (e) {
+      final userId = _ref.read(currentUserIdProvider);
+      if (!isOffline(e) || userId == null) rethrow;
+      await _ref
+          .read(offlineStoreProvider)
+          .saveTransaction(userId, input, operationId: key);
+      return EntryOutcome.savedOffline;
+    }
     _refresh();
-    return t;
+    return EntryOutcome.recorded;
   }
 
   Future<String> transfer({

@@ -1,3 +1,4 @@
+import 'package:spendsense/core/database/database_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/app/providers/app_providers.dart';
@@ -9,6 +10,7 @@ import 'package:spendsense/features/transactions/presentation/providers/transact
 
 import '../helpers/fake_auth_repository.dart';
 import '../helpers/fake_transaction_repository.dart';
+import '../helpers/test_app.dart' show memoryDatabase;
 
 void main() {
   late FakeTransactionRepository repo;
@@ -22,6 +24,7 @@ void main() {
     c = ProviderContainer(
       retry: noAutomaticRetry,
       overrides: [
+        appDatabaseProvider.overrideWith(memoryDatabase),
         authRepositoryProvider.overrideWithValue(
           FakeAuthRepository(signedIn: true),
         ),

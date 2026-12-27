@@ -1,3 +1,7 @@
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:spendsense/core/database/app_database.dart';
+import 'package:spendsense/core/database/database_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -29,6 +33,7 @@ Widget testApp({
         onboarding ?? FakeOnboardingRepository(),
       ),
       apiClientProvider.overrideWithValue(_offlineApi),
+      appDatabaseProvider.overrideWith(memoryDatabase),
       ...overrides,
     ],
     child: const SpendSenseApp(),
@@ -36,3 +41,16 @@ Widget testApp({
 );
 
 final _offlineApi = fakeApi((_) => (503, null)).$1;
+
+/// A fresh in-memory database per app, closed with it.
+AppDatabase memoryDatabase(Ref ref) {
+  // Synchronous stream closing: no timer left behind for widget tests.
+  final db = AppDatabase(
+    DatabaseConnection(
+      NativeDatabase.memory(),
+      closeStreamsSynchronously: true,
+    ),
+  );
+  ref.onDispose(db.close);
+  return db;
+}

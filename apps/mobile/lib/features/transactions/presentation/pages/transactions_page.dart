@@ -8,6 +8,7 @@ import '../../../../core/formatting/date_formatter.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../domain/transaction_filter.dart';
+import '../../../sync/presentation/widgets/sync_banner.dart';
 import '../providers/transaction_providers.dart';
 import '../widgets/transaction_filter_bar.dart';
 import '../widgets/transaction_tile.dart';
@@ -37,6 +38,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       ),
       body: Column(
         children: [
+          const SyncBanner(),
           TransactionFilterBar(
             filter: _filter,
             accounts: accounts,

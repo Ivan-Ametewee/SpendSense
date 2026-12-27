@@ -32,6 +32,16 @@ class Category {
     isActive: json['isActive'] as bool,
   );
 
+  /// The API view again, for the offline cache (round-trips [fromJson]).
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'type': kind.apiValue,
+    'icon': iconName,
+    'isDefault': isDefault,
+    'isActive': isActive,
+  };
+
   final String id;
   final String name;
   final CategoryKind kind;

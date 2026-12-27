@@ -4,6 +4,7 @@ import '../../../../core/network/network_providers.dart';
 import '../../../../shared/enums/account_type.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../../dashboard/presentation/providers/dashboard_providers.dart';
+import '../../../sync/presentation/providers/sync_providers.dart';
 import '../../data/account_repository.dart';
 import '../../domain/account.dart';
 
@@ -12,9 +13,15 @@ final accountRepositoryProvider = Provider<AccountRepository>(
 );
 
 /// All the user's accounts, active and archived (oldest first).
+/// Offline, the copy from the last fetch (Task 14.1.5).
 final accountsProvider = FutureProvider.autoDispose<List<Account>>((ref) {
   ref.watch(currentUserIdProvider);
-  return ref.watch(accountRepositoryProvider).list();
+  final store = ref.watch(offlineStoreProvider);
+  return withOfflineCopy(
+    fetch: ref.watch(accountRepositoryProvider).list,
+    save: store.cacheAccounts,
+    saved: store.cachedAccounts,
+  );
 });
 
 /// One account with its server-calculated balance.

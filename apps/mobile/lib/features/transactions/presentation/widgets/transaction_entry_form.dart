@@ -123,6 +123,7 @@ class _EntryFormState extends ConsumerState<TransactionEntryForm> {
     )!;
     final actions = ref.read(transactionActionsProvider);
     setState(() => _busy = true);
+    var offline = false;
     try {
       final old = _old;
       if (old != null) {
@@ -143,14 +144,18 @@ class _EntryFormState extends ConsumerState<TransactionEntryForm> {
           key: _key,
         );
       } else {
-        await actions.create(_entry(minor), key: _key);
+        offline =
+            await actions.create(_entry(minor), key: _key) ==
+            EntryOutcome.savedOffline;
       }
       if (!mounted) return;
       HapticFeedback.selectionClick();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _old != null
+            offline
+                ? 'Saved on this phone. It will sync when you\u2019re online.'
+                : _old != null
                 ? 'Transaction corrected'
                 : switch (_kind) {
                     EntryKind.expense => 'Expense recorded',

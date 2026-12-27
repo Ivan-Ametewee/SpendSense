@@ -547,6 +547,15 @@ class $LocalTransactionsTable extends LocalTransactions
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   static const VerificationMeta _accountIdMeta = const VerificationMeta(
     'accountId',
   );
@@ -638,6 +647,7 @@ class $LocalTransactionsTable extends LocalTransactions
   List<GeneratedColumn> get $columns => [
     id,
     operationId,
+    userId,
     accountId,
     categoryId,
     type,
@@ -674,6 +684,14 @@ class $LocalTransactionsTable extends LocalTransactions
       );
     } else if (isInserting) {
       context.missing(_operationIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
     }
     if (data.containsKey('account_id')) {
       context.handle(
@@ -761,6 +779,10 @@ class $LocalTransactionsTable extends LocalTransactions
         DriftSqlType.string,
         data['${effectivePrefix}operation_id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
       accountId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}account_id'],
@@ -807,6 +829,9 @@ class LocalTransaction extends DataClass
   /// The device's id for the entry (Task 14.3.2).
   final String id;
   final String operationId;
+
+  /// Whose entry it is; only that user sees or syncs it.
+  final String userId;
   final String accountId;
   final String? categoryId;
 
@@ -822,6 +847,7 @@ class LocalTransaction extends DataClass
   const LocalTransaction({
     required this.id,
     required this.operationId,
+    required this.userId,
     required this.accountId,
     this.categoryId,
     required this.type,
@@ -836,6 +862,7 @@ class LocalTransaction extends DataClass
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['operation_id'] = Variable<String>(operationId);
+    map['user_id'] = Variable<String>(userId);
     map['account_id'] = Variable<String>(accountId);
     if (!nullToAbsent || categoryId != null) {
       map['category_id'] = Variable<String>(categoryId);
@@ -855,6 +882,7 @@ class LocalTransaction extends DataClass
     return LocalTransactionsCompanion(
       id: Value(id),
       operationId: Value(operationId),
+      userId: Value(userId),
       accountId: Value(accountId),
       categoryId: categoryId == null && nullToAbsent
           ? const Value.absent()
@@ -878,6 +906,7 @@ class LocalTransaction extends DataClass
     return LocalTransaction(
       id: serializer.fromJson<String>(json['id']),
       operationId: serializer.fromJson<String>(json['operationId']),
+      userId: serializer.fromJson<String>(json['userId']),
       accountId: serializer.fromJson<String>(json['accountId']),
       categoryId: serializer.fromJson<String?>(json['categoryId']),
       type: serializer.fromJson<String>(json['type']),
@@ -894,6 +923,7 @@ class LocalTransaction extends DataClass
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'operationId': serializer.toJson<String>(operationId),
+      'userId': serializer.toJson<String>(userId),
       'accountId': serializer.toJson<String>(accountId),
       'categoryId': serializer.toJson<String?>(categoryId),
       'type': serializer.toJson<String>(type),
@@ -908,6 +938,7 @@ class LocalTransaction extends DataClass
   LocalTransaction copyWith({
     String? id,
     String? operationId,
+    String? userId,
     String? accountId,
     Value<String?> categoryId = const Value.absent(),
     String? type,
@@ -919,6 +950,7 @@ class LocalTransaction extends DataClass
   }) => LocalTransaction(
     id: id ?? this.id,
     operationId: operationId ?? this.operationId,
+    userId: userId ?? this.userId,
     accountId: accountId ?? this.accountId,
     categoryId: categoryId.present ? categoryId.value : this.categoryId,
     type: type ?? this.type,
@@ -934,6 +966,7 @@ class LocalTransaction extends DataClass
       operationId: data.operationId.present
           ? data.operationId.value
           : this.operationId,
+      userId: data.userId.present ? data.userId.value : this.userId,
       accountId: data.accountId.present ? data.accountId.value : this.accountId,
       categoryId: data.categoryId.present
           ? data.categoryId.value
@@ -958,6 +991,7 @@ class LocalTransaction extends DataClass
     return (StringBuffer('LocalTransaction(')
           ..write('id: $id, ')
           ..write('operationId: $operationId, ')
+          ..write('userId: $userId, ')
           ..write('accountId: $accountId, ')
           ..write('categoryId: $categoryId, ')
           ..write('type: $type, ')
@@ -974,6 +1008,7 @@ class LocalTransaction extends DataClass
   int get hashCode => Object.hash(
     id,
     operationId,
+    userId,
     accountId,
     categoryId,
     type,
@@ -989,6 +1024,7 @@ class LocalTransaction extends DataClass
       (other is LocalTransaction &&
           other.id == this.id &&
           other.operationId == this.operationId &&
+          other.userId == this.userId &&
           other.accountId == this.accountId &&
           other.categoryId == this.categoryId &&
           other.type == this.type &&
@@ -1002,6 +1038,7 @@ class LocalTransaction extends DataClass
 class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
   final Value<String> id;
   final Value<String> operationId;
+  final Value<String> userId;
   final Value<String> accountId;
   final Value<String?> categoryId;
   final Value<String> type;
@@ -1014,6 +1051,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
   const LocalTransactionsCompanion({
     this.id = const Value.absent(),
     this.operationId = const Value.absent(),
+    this.userId = const Value.absent(),
     this.accountId = const Value.absent(),
     this.categoryId = const Value.absent(),
     this.type = const Value.absent(),
@@ -1027,6 +1065,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
   LocalTransactionsCompanion.insert({
     required String id,
     required String operationId,
+    required String userId,
     required String accountId,
     this.categoryId = const Value.absent(),
     required String type,
@@ -1038,6 +1077,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        operationId = Value(operationId),
+       userId = Value(userId),
        accountId = Value(accountId),
        type = Value(type),
        amountMinor = Value(amountMinor),
@@ -1047,6 +1087,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
   static Insertable<LocalTransaction> custom({
     Expression<String>? id,
     Expression<String>? operationId,
+    Expression<String>? userId,
     Expression<String>? accountId,
     Expression<String>? categoryId,
     Expression<String>? type,
@@ -1060,6 +1101,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (operationId != null) 'operation_id': operationId,
+      if (userId != null) 'user_id': userId,
       if (accountId != null) 'account_id': accountId,
       if (categoryId != null) 'category_id': categoryId,
       if (type != null) 'type': type,
@@ -1075,6 +1117,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
   LocalTransactionsCompanion copyWith({
     Value<String>? id,
     Value<String>? operationId,
+    Value<String>? userId,
     Value<String>? accountId,
     Value<String?>? categoryId,
     Value<String>? type,
@@ -1088,6 +1131,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     return LocalTransactionsCompanion(
       id: id ?? this.id,
       operationId: operationId ?? this.operationId,
+      userId: userId ?? this.userId,
       accountId: accountId ?? this.accountId,
       categoryId: categoryId ?? this.categoryId,
       type: type ?? this.type,
@@ -1108,6 +1152,9 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     }
     if (operationId.present) {
       map['operation_id'] = Variable<String>(operationId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (accountId.present) {
       map['account_id'] = Variable<String>(accountId.value);
@@ -1144,6 +1191,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     return (StringBuffer('LocalTransactionsCompanion(')
           ..write('id: $id, ')
           ..write('operationId: $operationId, ')
+          ..write('userId: $userId, ')
           ..write('accountId: $accountId, ')
           ..write('categoryId: $categoryId, ')
           ..write('type: $type, ')
@@ -1170,6 +1218,15 @@ class $SyncQueueTable extends SyncQueue
   @override
   late final GeneratedColumn<String> operationId = GeneratedColumn<String>(
     'operation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
     aliasedName,
     false,
     type: DriftSqlType.string,
@@ -1265,6 +1322,7 @@ class $SyncQueueTable extends SyncQueue
   @override
   List<GeneratedColumn> get $columns => [
     operationId,
+    userId,
     type,
     entityId,
     payload,
@@ -1296,6 +1354,14 @@ class $SyncQueueTable extends SyncQueue
       );
     } else if (isInserting) {
       context.missing(_operationIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
     }
     if (data.containsKey('type')) {
       context.handle(
@@ -1369,6 +1435,10 @@ class $SyncQueueTable extends SyncQueue
         DriftSqlType.string,
         data['${effectivePrefix}operation_id'],
       )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
       type: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}type'],
@@ -1413,6 +1483,7 @@ class $SyncQueueTable extends SyncQueue
 class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   /// Stable for the operation's life; also its idempotency key.
   final String operationId;
+  final String userId;
 
   /// e.g. CREATE_TRANSACTION.
   final String type;
@@ -1431,6 +1502,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   final DateTime createdAt;
   const SyncQueueData({
     required this.operationId,
+    required this.userId,
     required this.type,
     required this.entityId,
     required this.payload,
@@ -1444,6 +1516,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['operation_id'] = Variable<String>(operationId);
+    map['user_id'] = Variable<String>(userId);
     map['type'] = Variable<String>(type);
     map['entity_id'] = Variable<String>(entityId);
     map['payload'] = Variable<String>(payload);
@@ -1462,6 +1535,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   SyncQueueCompanion toCompanion(bool nullToAbsent) {
     return SyncQueueCompanion(
       operationId: Value(operationId),
+      userId: Value(userId),
       type: Value(type),
       entityId: Value(entityId),
       payload: Value(payload),
@@ -1484,6 +1558,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return SyncQueueData(
       operationId: serializer.fromJson<String>(json['operationId']),
+      userId: serializer.fromJson<String>(json['userId']),
       type: serializer.fromJson<String>(json['type']),
       entityId: serializer.fromJson<String>(json['entityId']),
       payload: serializer.fromJson<String>(json['payload']),
@@ -1499,6 +1574,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'operationId': serializer.toJson<String>(operationId),
+      'userId': serializer.toJson<String>(userId),
       'type': serializer.toJson<String>(type),
       'entityId': serializer.toJson<String>(entityId),
       'payload': serializer.toJson<String>(payload),
@@ -1512,6 +1588,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
 
   SyncQueueData copyWith({
     String? operationId,
+    String? userId,
     String? type,
     String? entityId,
     String? payload,
@@ -1522,6 +1599,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
     DateTime? createdAt,
   }) => SyncQueueData(
     operationId: operationId ?? this.operationId,
+    userId: userId ?? this.userId,
     type: type ?? this.type,
     entityId: entityId ?? this.entityId,
     payload: payload ?? this.payload,
@@ -1538,6 +1616,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
       operationId: data.operationId.present
           ? data.operationId.value
           : this.operationId,
+      userId: data.userId.present ? data.userId.value : this.userId,
       type: data.type.present ? data.type.value : this.type,
       entityId: data.entityId.present ? data.entityId.value : this.entityId,
       payload: data.payload.present ? data.payload.value : this.payload,
@@ -1555,6 +1634,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   String toString() {
     return (StringBuffer('SyncQueueData(')
           ..write('operationId: $operationId, ')
+          ..write('userId: $userId, ')
           ..write('type: $type, ')
           ..write('entityId: $entityId, ')
           ..write('payload: $payload, ')
@@ -1570,6 +1650,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
   @override
   int get hashCode => Object.hash(
     operationId,
+    userId,
     type,
     entityId,
     payload,
@@ -1584,6 +1665,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
       identical(this, other) ||
       (other is SyncQueueData &&
           other.operationId == this.operationId &&
+          other.userId == this.userId &&
           other.type == this.type &&
           other.entityId == this.entityId &&
           other.payload == this.payload &&
@@ -1596,6 +1678,7 @@ class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
 
 class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   final Value<String> operationId;
+  final Value<String> userId;
   final Value<String> type;
   final Value<String> entityId;
   final Value<String> payload;
@@ -1607,6 +1690,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   final Value<int> rowid;
   const SyncQueueCompanion({
     this.operationId = const Value.absent(),
+    this.userId = const Value.absent(),
     this.type = const Value.absent(),
     this.entityId = const Value.absent(),
     this.payload = const Value.absent(),
@@ -1619,6 +1703,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   });
   SyncQueueCompanion.insert({
     required String operationId,
+    required String userId,
     required String type,
     required String entityId,
     required String payload,
@@ -1629,12 +1714,14 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : operationId = Value(operationId),
+       userId = Value(userId),
        type = Value(type),
        entityId = Value(entityId),
        payload = Value(payload),
        createdAt = Value(createdAt);
   static Insertable<SyncQueueData> custom({
     Expression<String>? operationId,
+    Expression<String>? userId,
     Expression<String>? type,
     Expression<String>? entityId,
     Expression<String>? payload,
@@ -1647,6 +1734,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   }) {
     return RawValuesInsertable({
       if (operationId != null) 'operation_id': operationId,
+      if (userId != null) 'user_id': userId,
       if (type != null) 'type': type,
       if (entityId != null) 'entity_id': entityId,
       if (payload != null) 'payload': payload,
@@ -1661,6 +1749,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
 
   SyncQueueCompanion copyWith({
     Value<String>? operationId,
+    Value<String>? userId,
     Value<String>? type,
     Value<String>? entityId,
     Value<String>? payload,
@@ -1673,6 +1762,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   }) {
     return SyncQueueCompanion(
       operationId: operationId ?? this.operationId,
+      userId: userId ?? this.userId,
       type: type ?? this.type,
       entityId: entityId ?? this.entityId,
       payload: payload ?? this.payload,
@@ -1690,6 +1780,9 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
     final map = <String, Expression>{};
     if (operationId.present) {
       map['operation_id'] = Variable<String>(operationId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (type.present) {
       map['type'] = Variable<String>(type.value);
@@ -1725,6 +1818,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
   String toString() {
     return (StringBuffer('SyncQueueCompanion(')
           ..write('operationId: $operationId, ')
+          ..write('userId: $userId, ')
           ..write('type: $type, ')
           ..write('entityId: $entityId, ')
           ..write('payload: $payload, ')
@@ -1733,6 +1827,212 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
           ..write('nextAttemptAt: $nextAttemptAt, ')
           ..write('lastError: $lastError, ')
           ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $KeyValuesTable extends KeyValues
+    with TableInfo<$KeyValuesTable, KeyValue> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $KeyValuesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, value];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'key_values';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<KeyValue> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  KeyValue map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return KeyValue(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+    );
+  }
+
+  @override
+  $KeyValuesTable createAlias(String alias) {
+    return $KeyValuesTable(attachedDatabase, alias);
+  }
+}
+
+class KeyValue extends DataClass implements Insertable<KeyValue> {
+  final String key;
+  final String value;
+  const KeyValue({required this.key, required this.value});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    return map;
+  }
+
+  KeyValuesCompanion toCompanion(bool nullToAbsent) {
+    return KeyValuesCompanion(key: Value(key), value: Value(value));
+  }
+
+  factory KeyValue.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return KeyValue(
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+    };
+  }
+
+  KeyValue copyWith({String? key, String? value}) =>
+      KeyValue(key: key ?? this.key, value: value ?? this.value);
+  KeyValue copyWithCompanion(KeyValuesCompanion data) {
+    return KeyValue(
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('KeyValue(')
+          ..write('key: $key, ')
+          ..write('value: $value')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, value);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is KeyValue && other.key == this.key && other.value == this.value);
+}
+
+class KeyValuesCompanion extends UpdateCompanion<KeyValue> {
+  final Value<String> key;
+  final Value<String> value;
+  final Value<int> rowid;
+  const KeyValuesCompanion({
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  KeyValuesCompanion.insert({
+    required String key,
+    required String value,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       value = Value(value);
+  static Insertable<KeyValue> custom({
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  KeyValuesCompanion copyWith({
+    Value<String>? key,
+    Value<String>? value,
+    Value<int>? rowid,
+  }) {
+    return KeyValuesCompanion(
+      key: key ?? this.key,
+      value: value ?? this.value,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('KeyValuesCompanion(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1749,6 +2049,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $LocalTransactionsTable localTransactions =
       $LocalTransactionsTable(this);
   late final $SyncQueueTable syncQueue = $SyncQueueTable(this);
+  late final $KeyValuesTable keyValues = $KeyValuesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1758,6 +2059,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedCategories,
     localTransactions,
     syncQueue,
+    keyValues,
   ];
 }
 
@@ -2097,6 +2399,7 @@ typedef $$LocalTransactionsTableCreateCompanionBuilder =
     LocalTransactionsCompanion Function({
       required String id,
       required String operationId,
+      required String userId,
       required String accountId,
       Value<String?> categoryId,
       required String type,
@@ -2111,6 +2414,7 @@ typedef $$LocalTransactionsTableUpdateCompanionBuilder =
     LocalTransactionsCompanion Function({
       Value<String> id,
       Value<String> operationId,
+      Value<String> userId,
       Value<String> accountId,
       Value<String?> categoryId,
       Value<String> type,
@@ -2138,6 +2442,11 @@ class $$LocalTransactionsTableFilterComposer
 
   ColumnFilters<String> get operationId => $composableBuilder(
     column: $table.operationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2201,6 +2510,11 @@ class $$LocalTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get accountId => $composableBuilder(
     column: $table.accountId,
     builder: (column) => ColumnOrderings(column),
@@ -2258,6 +2572,9 @@ class $$LocalTransactionsTableAnnotationComposer
     column: $table.operationId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get accountId =>
       $composableBuilder(column: $table.accountId, builder: (column) => column);
@@ -2334,6 +2651,7 @@ class $$LocalTransactionsTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<String> operationId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String> accountId = const Value.absent(),
                 Value<String?> categoryId = const Value.absent(),
                 Value<String> type = const Value.absent(),
@@ -2346,6 +2664,7 @@ class $$LocalTransactionsTableTableManager
               }) => LocalTransactionsCompanion(
                 id: id,
                 operationId: operationId,
+                userId: userId,
                 accountId: accountId,
                 categoryId: categoryId,
                 type: type,
@@ -2360,6 +2679,7 @@ class $$LocalTransactionsTableTableManager
               ({
                 required String id,
                 required String operationId,
+                required String userId,
                 required String accountId,
                 Value<String?> categoryId = const Value.absent(),
                 required String type,
@@ -2372,6 +2692,7 @@ class $$LocalTransactionsTableTableManager
               }) => LocalTransactionsCompanion.insert(
                 id: id,
                 operationId: operationId,
+                userId: userId,
                 accountId: accountId,
                 categoryId: categoryId,
                 type: type,
@@ -2414,6 +2735,7 @@ typedef $$LocalTransactionsTableProcessedTableManager =
 typedef $$SyncQueueTableCreateCompanionBuilder =
     SyncQueueCompanion Function({
       required String operationId,
+      required String userId,
       required String type,
       required String entityId,
       required String payload,
@@ -2427,6 +2749,7 @@ typedef $$SyncQueueTableCreateCompanionBuilder =
 typedef $$SyncQueueTableUpdateCompanionBuilder =
     SyncQueueCompanion Function({
       Value<String> operationId,
+      Value<String> userId,
       Value<String> type,
       Value<String> entityId,
       Value<String> payload,
@@ -2449,6 +2772,11 @@ class $$SyncQueueTableFilterComposer
   });
   ColumnFilters<String> get operationId => $composableBuilder(
     column: $table.operationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2507,6 +2835,11 @@ class $$SyncQueueTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get type => $composableBuilder(
     column: $table.type,
     builder: (column) => ColumnOrderings(column),
@@ -2561,6 +2894,9 @@ class $$SyncQueueTableAnnotationComposer
     column: $table.operationId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<String> get type =>
       $composableBuilder(column: $table.type, builder: (column) => column);
@@ -2621,6 +2957,7 @@ class $$SyncQueueTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> operationId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
                 Value<String> type = const Value.absent(),
                 Value<String> entityId = const Value.absent(),
                 Value<String> payload = const Value.absent(),
@@ -2632,6 +2969,7 @@ class $$SyncQueueTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => SyncQueueCompanion(
                 operationId: operationId,
+                userId: userId,
                 type: type,
                 entityId: entityId,
                 payload: payload,
@@ -2645,6 +2983,7 @@ class $$SyncQueueTableTableManager
           createCompanionCallback:
               ({
                 required String operationId,
+                required String userId,
                 required String type,
                 required String entityId,
                 required String payload,
@@ -2656,6 +2995,7 @@ class $$SyncQueueTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => SyncQueueCompanion.insert(
                 operationId: operationId,
+                userId: userId,
                 type: type,
                 entityId: entityId,
                 payload: payload,
@@ -2691,6 +3031,139 @@ typedef $$SyncQueueTableProcessedTableManager =
       SyncQueueData,
       PrefetchHooks Function()
     >;
+typedef $$KeyValuesTableCreateCompanionBuilder =
+    KeyValuesCompanion Function({
+      required String key,
+      required String value,
+      Value<int> rowid,
+    });
+typedef $$KeyValuesTableUpdateCompanionBuilder =
+    KeyValuesCompanion Function({
+      Value<String> key,
+      Value<String> value,
+      Value<int> rowid,
+    });
+
+class $$KeyValuesTableFilterComposer
+    extends Composer<_$AppDatabase, $KeyValuesTable> {
+  $$KeyValuesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$KeyValuesTableOrderingComposer
+    extends Composer<_$AppDatabase, $KeyValuesTable> {
+  $$KeyValuesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$KeyValuesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $KeyValuesTable> {
+  $$KeyValuesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+}
+
+class $$KeyValuesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $KeyValuesTable,
+          KeyValue,
+          $$KeyValuesTableFilterComposer,
+          $$KeyValuesTableOrderingComposer,
+          $$KeyValuesTableAnnotationComposer,
+          $$KeyValuesTableCreateCompanionBuilder,
+          $$KeyValuesTableUpdateCompanionBuilder,
+          (KeyValue, BaseReferences<_$AppDatabase, $KeyValuesTable, KeyValue>),
+          KeyValue,
+          PrefetchHooks Function()
+        > {
+  $$KeyValuesTableTableManager(_$AppDatabase db, $KeyValuesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$KeyValuesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$KeyValuesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$KeyValuesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => KeyValuesCompanion(key: key, value: value, rowid: rowid),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String value,
+                Value<int> rowid = const Value.absent(),
+              }) => KeyValuesCompanion.insert(
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$KeyValuesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $KeyValuesTable,
+      KeyValue,
+      $$KeyValuesTableFilterComposer,
+      $$KeyValuesTableOrderingComposer,
+      $$KeyValuesTableAnnotationComposer,
+      $$KeyValuesTableCreateCompanionBuilder,
+      $$KeyValuesTableUpdateCompanionBuilder,
+      (KeyValue, BaseReferences<_$AppDatabase, $KeyValuesTable, KeyValue>),
+      KeyValue,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2703,4 +3176,6 @@ class $AppDatabaseManager {
       $$LocalTransactionsTableTableManager(_db, _db.localTransactions);
   $$SyncQueueTableTableManager get syncQueue =>
       $$SyncQueueTableTableManager(_db, _db.syncQueue);
+  $$KeyValuesTableTableManager get keyValues =>
+      $$KeyValuesTableTableManager(_db, _db.keyValues);
 }

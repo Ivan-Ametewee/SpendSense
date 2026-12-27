@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/network_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
+import '../../../sync/presentation/providers/sync_providers.dart';
 import '../../data/category_repository.dart';
 import '../../domain/category.dart';
 
@@ -10,9 +11,15 @@ final categoryRepositoryProvider = Provider<CategoryRepository>(
 );
 
 /// Task 11.3.3: active categories (all kinds), for pickers and labels.
+/// Offline, the copy from the last fetch (Task 14.1.4).
 final categoriesProvider = FutureProvider.autoDispose<List<Category>>((ref) {
   ref.watch(currentUserIdProvider);
-  return ref.watch(categoryRepositoryProvider).list();
+  final store = ref.watch(offlineStoreProvider);
+  return withOfflineCopy(
+    fetch: ref.watch(categoryRepositoryProvider).list,
+    save: store.cacheCategories,
+    saved: store.cachedCategories,
+  );
 });
 
 /// Task 11.3.5: creating a category refreshes every picker.

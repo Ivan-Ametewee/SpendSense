@@ -27,6 +27,17 @@ class Account {
     );
   }
 
+  /// The API view again, for the offline cache (round-trips [fromJson]).
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'accountType': type.apiValue,
+    'currency': currency,
+    'openingBalance': '${openingBalance.minor}',
+    'isActive': isActive,
+    'balance': balance == null ? null : '${balance!.minor}',
+  };
+
   final String id;
   final String name;
   final AccountType type;

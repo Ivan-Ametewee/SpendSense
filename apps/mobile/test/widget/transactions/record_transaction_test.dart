@@ -142,11 +142,11 @@ void main() {
     tester,
   ) async {
     final repo = await _openRecord(tester);
-    repo.failure = const AppFailure(FailureKind.timeout);
+    repo.failure = const AppFailure(FailureKind.server);
     await tester.enterText(_field('Amount'), '10');
     await _tap(tester, find.widgetWithText(FilledButton, 'Record expense'));
     expect(
-      find.text('This is taking too long. Please try again.'),
+      find.text(AppFailure.defaultMessage(FailureKind.server)),
       findsOneWidget,
     );
     await _tap(tester, find.widgetWithText(FilledButton, 'Record expense'));

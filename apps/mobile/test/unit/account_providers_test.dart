@@ -1,3 +1,4 @@
+import 'package:spendsense/core/database/database_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/features/accounts/data/account_repository.dart';
@@ -8,6 +9,7 @@ import 'package:spendsense/shared/enums/account_type.dart';
 import 'package:spendsense/shared/models/money.dart';
 
 import '../helpers/fake_auth_repository.dart';
+import '../helpers/test_app.dart' show memoryDatabase;
 
 class _Repo implements AccountRepository {
   int lists = 0;
@@ -53,6 +55,7 @@ void main() {
     repo = _Repo();
     c = ProviderContainer(
       overrides: [
+        appDatabaseProvider.overrideWith(memoryDatabase),
         authRepositoryProvider.overrideWithValue(auth),
         accountRepositoryProvider.overrideWithValue(repo),
       ],
