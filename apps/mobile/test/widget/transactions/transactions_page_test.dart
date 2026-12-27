@@ -37,6 +37,11 @@ Future<void> openTransactions(
   await tester.pumpAndSettle();
 }
 
+/// The vertical transaction list (the filter bar scrolls sideways).
+final _list = find
+    .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+    .first;
+
 void main() {
   final now = DateTime.now();
   final yesterday = now.subtract(const Duration(days: 1));
@@ -69,7 +74,13 @@ void main() {
     expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('\u2212GH₵15.00'), findsOneWidget);
     expect(find.text('+GH₵3,000.00'), findsOneWidget);
-    expect(find.text('Transfer'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ListTile),
+        matching: find.text('Transfer'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('MTN MoMo → Wallet'), findsOneWidget);
   });
 
@@ -106,7 +117,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Item 29'),
       500,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: _list,
     );
     expect(repo.calls, ['list -', 'list 10', 'list 20']);
   });
@@ -123,7 +134,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Try again'),
       500,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: _list,
     );
     expect(repo.calls, ['list -', 'list 10']);
     await tester.ensureVisible(find.text('Try again'));
@@ -133,7 +144,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Item 14'),
       500,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: _list,
     );
   });
 
@@ -176,6 +187,43 @@ void main() {
       find.textContaining('cancels an earlier transaction'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('filters by kind and account (11.2.13)', (tester) async {
+    final repo = FakeTransactionRepository([
+      testTransaction(id: 't1', description: 'Trotro'),
+      testTransaction(
+        id: 't2',
+        type: TransactionType.income,
+        description: 'Salary',
+        accountId: 'a2',
+      ),
+      testTransaction(id: 't3', description: 'Lunch', accountId: 'a2'),
+    ]);
+    await openTransactions(tester, repo);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Income'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salary'), findsOneWidget);
+    expect(find.text('Trotro'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wallet').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(find.text('Salary'), findsOneWidget);
+    expect(find.text('Trotro'), findsNothing);
+    expect(repo.filters.last.accountId, 'a2');
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Transfer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing matches these filters.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Clear filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trotro'), findsOneWidget);
+    expect(find.text('Any account'), findsOneWidget);
   });
 
   testWidgets('survives 2x text', (tester) async {

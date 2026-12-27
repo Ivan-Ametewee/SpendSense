@@ -16,6 +16,20 @@ class TransactionFilter {
   final DateTime? startDate;
   final DateTime? endDate;
 
+  /// A copy; pass a function to set a field, including to null.
+  TransactionFilter copyWith({
+    TransactionType? Function()? type,
+    String? Function()? accountId,
+    DateTime? Function()? startDate,
+    DateTime? Function()? endDate,
+  }) => TransactionFilter(
+    type: type == null ? this.type : type(),
+    accountId: accountId == null ? this.accountId : accountId(),
+    categoryId: categoryId,
+    startDate: startDate == null ? this.startDate : startDate(),
+    endDate: endDate == null ? this.endDate : endDate(),
+  );
+
   bool get isEmpty =>
       type == null &&
       accountId == null &&

@@ -10,17 +10,25 @@ import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../domain/transaction.dart';
 import '../../domain/transaction_filter.dart';
 import '../providers/transaction_providers.dart';
+import '../widgets/transaction_filter_bar.dart';
 import '../widgets/transaction_tile.dart';
 
-/// Task 11.2.4: recorded transactions, newest first, grouped by day.
-class TransactionsPage extends ConsumerWidget {
+/// Task 11.2.4: recorded transactions, newest first, grouped by day;
+/// 11.2.13: filtered by kind, account and dates.
+class TransactionsPage extends ConsumerStatefulWidget {
   const TransactionsPage({super.key});
 
-  static const _filter = TransactionFilter();
+  @override
+  ConsumerState<TransactionsPage> createState() => _TransactionsPageState();
+}
+
+class _TransactionsPageState extends ConsumerState<TransactionsPage> {
+  TransactionFilter _filter = const TransactionFilter();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final list = ref.watch(transactionsProvider(_filter));
+    final accounts = ref.watch(accountsProvider).value ?? const [];
     return Scaffold(
       appBar: AppBar(title: const Text('Transactions')),
       floatingActionButton: FloatingActionButton.extended(
@@ -28,19 +36,39 @@ class TransactionsPage extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: const Text('Record'),
       ),
-      body: AsyncStateView<TransactionList>(
-        value: list,
-        onRetry: () => ref.invalidate(transactionsProvider(_filter)),
-        isEmpty: (l) => l.items.isEmpty,
-        empty: const EmptyState(
-          icon: Icons.receipt_long_outlined,
-          message:
-              'No transactions yet. Record money in or out to see it here.',
-        ),
-        data: (l) => RefreshIndicator(
-          onRefresh: () => ref.refresh(transactionsProvider(_filter).future),
-          child: TransactionListView(filter: _filter, list: l),
-        ),
+      body: Column(
+        children: [
+          TransactionFilterBar(
+            filter: _filter,
+            accounts: accounts,
+            onChanged: (f) => setState(() => _filter = f),
+          ),
+          Expanded(
+            child: AsyncStateView<TransactionList>(
+              value: list,
+              onRetry: () => ref.invalidate(transactionsProvider(_filter)),
+              isEmpty: (l) => l.items.isEmpty,
+              empty: _filter.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.receipt_long_outlined,
+                      message:
+                          'No transactions yet. Record money in or out to see it here.',
+                    )
+                  : EmptyState(
+                      icon: Icons.filter_alt_off_outlined,
+                      message: 'Nothing matches these filters.',
+                      actionLabel: 'Clear filters',
+                      onAction: () =>
+                          setState(() => _filter = const TransactionFilter()),
+                    ),
+              data: (l) => RefreshIndicator(
+                onRefresh: () =>
+                    ref.refresh(transactionsProvider(_filter).future),
+                child: TransactionListView(filter: _filter, list: l),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
