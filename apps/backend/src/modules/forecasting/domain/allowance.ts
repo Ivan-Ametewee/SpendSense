@@ -109,3 +109,42 @@ export function weeklyAllowance(
       week < daily.discretionaryFunds ? week : daily.discretionaryFunds,
   };
 }
+
+export type AllowancePeriod = 'DAILY' | 'WEEKLY';
+
+export type AllowanceStatus =
+  /** An allowance could be calculated. */
+  | 'VALID'
+  /** Calculated, but nothing is spare: obligations and buffer use it all. */
+  | 'NO_DISCRETIONARY_FUNDS'
+  /** Not calculated: no actual balance to work from. */
+  | 'INSUFFICIENT_DATA';
+
+export type AllowanceOutcome =
+  | ({ status: 'VALID' | 'NO_DISCRETIONARY_FUNDS' } & Allowance)
+  | { status: 'INSUFFICIENT_DATA'; reason: 'NO_ACCOUNTS' };
+
+/**
+ * The allowance with insufficient-data handling (Task 5.5.5): without a
+ * cash, bank or Mobile Money account there is no actual balance, so no
+ * amount is suggested rather than a made-up one.
+ */
+export function spendingAllowance(
+  facts: { liquidAccounts: number },
+  result: Pick<ForecastResult, 'lowestProjectedBalance' | 'points'>,
+  safetyBuffer: bigint,
+  period: AllowancePeriod,
+): AllowanceOutcome {
+  if (facts.liquidAccounts === 0) {
+    return { status: 'INSUFFICIENT_DATA', reason: 'NO_ACCOUNTS' };
+  }
+  const allowance =
+    period === 'WEEKLY'
+      ? weeklyAllowance(result, safetyBuffer)
+      : dailyAllowance(result, safetyBuffer);
+  return {
+    status:
+      allowance.discretionaryFunds > 0n ? 'VALID' : 'NO_DISCRETIONARY_FUNDS',
+    ...allowance,
+  };
+}

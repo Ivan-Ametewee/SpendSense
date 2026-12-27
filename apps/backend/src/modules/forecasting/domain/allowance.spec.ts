@@ -3,6 +3,7 @@ import {
   dailyAllowance,
   discretionaryFunds,
   fundsAfterCommitments,
+  spendingAllowance,
   weeklyAllowance,
 } from './allowance.js';
 
@@ -111,5 +112,44 @@ describe('weeklyAllowance (5.5.4)', () => {
   it('never exceeds everything spare when money arrives within a week', () => {
     const a = weeklyAllowance(series(Array(30).fill(30_000n), [3]), 0n);
     expect([a.days, a.recommendedAmount]).toEqual([3, 30_000n]);
+  });
+});
+
+describe('spendingAllowance (5.5.5)', () => {
+  it('suggests nothing without an account to work from', () => {
+    expect(
+      spendingAllowance({ liquidAccounts: 0 }, series([0n, 0n]), 0n, 'DAILY'),
+    ).toEqual({
+      status: 'INSUFFICIENT_DATA',
+      reason: 'NO_ACCOUNTS',
+    });
+  });
+
+  it('says when nothing is spare', () => {
+    const r = spendingAllowance(
+      { liquidAccounts: 1 },
+      series([5n, -5n]),
+      0n,
+      'DAILY',
+    );
+    expect(r).toMatchObject({
+      status: 'NO_DISCRETIONARY_FUNDS',
+      recommendedAmount: 0n,
+    });
+  });
+
+  it('picks the daily or weekly amount', () => {
+    const s = series(Array(14).fill(14_000n));
+    expect(
+      spendingAllowance({ liquidAccounts: 1 }, s, 0n, 'DAILY'),
+    ).toMatchObject({
+      status: 'VALID',
+      recommendedAmount: 1_000n,
+    });
+    expect(
+      spendingAllowance({ liquidAccounts: 1 }, s, 0n, 'WEEKLY'),
+    ).toMatchObject({
+      recommendedAmount: 7_000n,
+    });
   });
 });

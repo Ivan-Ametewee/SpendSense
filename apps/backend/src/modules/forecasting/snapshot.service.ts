@@ -51,6 +51,34 @@ export class SnapshotService {
 
   /** Creates the user's snapshot in one currency, as of `now`. */
   async create(userId: string, currency: string, now = new Date()) {
+    const { accounts, events, ...figures } = await this.capture(
+      userId,
+      currency,
+      now,
+    );
+    return this.prisma.financialSnapshot.create({
+      data: {
+        userId,
+        snapshotDate: now,
+        ...figures,
+        calculationVersion: SNAPSHOT_CALCULATION_VERSION,
+        accounts: { create: accounts },
+        events: { create: events },
+      },
+      include: {
+        accounts: true,
+        events: {
+          orderBy: [{ eventDate: 'asc' }, { eventType: 'asc' }, { id: 'asc' }],
+        },
+      },
+    });
+  }
+
+  /**
+   * Reads everything a snapshot records, without storing it: for
+   * calculations that must not write (such as the spending allowance).
+   */
+  async capture(userId: string, currency: string, now = new Date()) {
     await this.occurrences.generateForUser(userId);
     const until = new Date(
       today(now).getTime() + SNAPSHOT_HORIZON_DAYS * DAY_MS,
@@ -77,27 +105,16 @@ export class SnapshotService {
       safetyBuffer:
         prefs?.defaultCurrency === currency ? prefs.safetyBuffer : 0n,
     };
-    return this.prisma.financialSnapshot.create({
-      data: {
-        userId,
-        snapshotDate: now,
-        ...figuresData,
-        sourceVersion: snapshotFingerprint({
-          ...figuresData,
-          accounts,
-          events,
-        }),
-        calculationVersion: SNAPSHOT_CALCULATION_VERSION,
-        accounts: { create: accounts },
-        events: { create: events },
-      },
-      include: {
-        accounts: true,
-        events: {
-          orderBy: [{ eventDate: 'asc' }, { eventType: 'asc' }, { id: 'asc' }],
-        },
-      },
-    });
+    return {
+      ...figuresData,
+      sourceVersion: snapshotFingerprint({ ...figuresData, accounts, events }),
+      accounts,
+      events: events.sort(
+        (a, b) =>
+          a.eventDate.getTime() - b.eventDate.getTime() ||
+          a.eventType.localeCompare(b.eventType),
+      ),
+    };
   }
 
   /**
