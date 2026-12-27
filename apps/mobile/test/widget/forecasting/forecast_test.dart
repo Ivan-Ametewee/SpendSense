@@ -281,6 +281,14 @@ void main() {
     expect(repo.calls, ['generate']);
   });
 
+  testWidgets('plan tools open their screens', (tester) async {
+    await _open(tester, _FakeForecasts());
+    await _scrollTo(tester, find.text('Try a what-if'));
+    await tester.tap(find.text('Try a what-if'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add a change'), findsOneWidget);
+  });
+
   testWidgets('survives 2x text', (tester) async {
     await _open(tester, _FakeForecasts(), textScale: 2);
     expect(tester.takeException(), isNull);

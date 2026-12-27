@@ -16,6 +16,8 @@ import '../../features/commitments/presentation/pages/new_commitment_page.dart';
 import '../../features/debts/presentation/pages/debts_page.dart';
 import '../../features/debts/presentation/pages/new_debt_page.dart';
 import '../../features/forecasting/presentation/pages/forecast_page.dart';
+import '../../features/affordability/presentation/pages/affordability_page.dart';
+import '../../features/resilience/presentation/pages/resilience_page.dart';
 import '../../features/scenarios/presentation/pages/what_if_page.dart';
 import '../../features/income/presentation/pages/expected_income_page.dart';
 import '../../features/income/presentation/pages/new_expected_income_page.dart';
@@ -113,6 +115,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'what-if',
                     builder: (context, state) => const WhatIfPage(),
+                  ),
+                  GoRoute(
+                    path: 'afford',
+                    builder: (context, state) => const AffordabilityPage(),
+                  ),
+                  GoRoute(
+                    path: 'resilience',
+                    builder: (context, state) => const ResiliencePage(),
                   ),
                 ],
               ),

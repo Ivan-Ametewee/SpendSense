@@ -22,6 +22,8 @@ abstract final class RoutePaths {
   static String correctTransaction(String id) => '/transactions/$id/correct';
   static const plan = '/plan';
   static const whatIf = '/plan/what-if';
+  static const affordability = '/plan/afford';
+  static const resilience = '/plan/resilience';
   static const more = '/more';
   static const expectedIncome = '/more/income';
   static const newExpectedIncome = '/more/income/new';

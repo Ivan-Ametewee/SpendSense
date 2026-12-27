@@ -55,11 +55,7 @@ class ForecastPage extends ConsumerWidget {
             children: [
               ShortfallCard(forecast: f),
               const SizedBox(height: AppSpacing.md),
-              OutlinedButton.icon(
-                onPressed: () => context.push(RoutePaths.whatIf),
-                icon: const Icon(Icons.alt_route),
-                label: const Text('Try a what-if'),
-              ),
+              const _PlanTools(),
               const SizedBox(height: AppSpacing.md),
               SectionCard(
                 title: 'Projected balance',
@@ -78,6 +74,47 @@ class ForecastPage extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Ways to look ahead from here (12.3, 12.4).
+class _PlanTools extends StatelessWidget {
+  const _PlanTools();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tool(IconData icon, String title, String subtitle, String path) =>
+        ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(subtitle),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.push(path),
+        );
+    return Card(
+      child: Column(
+        children: [
+          tool(
+            Icons.shopping_cart_outlined,
+            'Can I afford it?',
+            'Check a purchase first',
+            RoutePaths.affordability,
+          ),
+          tool(
+            Icons.alt_route,
+            'Try a what-if',
+            'See how a change plays out',
+            RoutePaths.whatIf,
+          ),
+          tool(
+            Icons.shield_outlined,
+            'How prepared am I?',
+            'Bills, savings and income at a glance',
+            RoutePaths.resilience,
+          ),
+        ],
       ),
     );
   }
