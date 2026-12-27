@@ -657,10 +657,52 @@ describe('GET /api/v1/scheduled-events (Task 3.3.7, spec 12.1-12.2)', () => {
     ).expect(404);
   }, 60_000);
 
+  it('lists only occurrences still to settle with open=true', async () => {
+    const me = await userWithProfile();
+    for (const [name, d] of [
+      ['Paid', 1],
+      ['Late', -3],
+      ['Dropped', 4],
+      ['Rent', 6],
+    ] as const) {
+      await createCommitment(me, {
+        name,
+        amount: '1000',
+        frequency: 'ONE_TIME',
+        nextDueDate: day(d),
+      }).expect(201);
+    }
+    const all = await as(me, http().get('/api/v1/scheduled-events')).expect(
+      200,
+    );
+    const idOf = (n: string) =>
+      all.body.data.find((e: { name: string }) => e.name === n).id as string;
+    await as(me, http().post(`/api/v1/scheduled-events/${idOf('Paid')}/pay`))
+      .send({ accountId: await newAccount(me) })
+      .expect(201);
+    await ctx.prisma.scheduledEvent.update({
+      where: { id: idOf('Dropped') },
+      data: { status: 'CANCELLED' },
+    });
+    await ctx.prisma.scheduledEvent.update({
+      where: { id: idOf('Late') },
+      data: { status: 'OVERDUE' },
+    });
+    const open = await as(
+      me,
+      http().get('/api/v1/scheduled-events?open=true'),
+    ).expect(200);
+    expect(open.body.data.map((e: { name: string }) => e.name)).toEqual([
+      'Late',
+      'Rent',
+    ]);
+  }, 60_000);
+
   it.each([
     '?startDate=2027-02-01&endDate=2027-01-01',
     '?status=LATE',
     '?endDate=2027-02-30',
+    '?open=1',
   ])('rejects %s (400)', async (q) => {
     const me = await userWithProfile();
     await as(me, http().get(`/api/v1/scheduled-events${q}`)).expect(400);

@@ -1006,6 +1006,7 @@ Query parameters:
 startDate=2026-12-01
 endDate=2027-01-31
 status=EXPECTED
+open=true        # only EXPECTED, CONFIRMED, DELAYED or OVERDUE
 ```
 
 ## 12.2 Get event details

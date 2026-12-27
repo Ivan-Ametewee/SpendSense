@@ -7,6 +7,7 @@ import {
   toPage,
 } from '../../common/http/pagination.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
+import type { FinancialEventStatus } from '../../generated/prisma/enums.js';
 import type { DbClient } from '../../infrastructure/database/db-client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { IdempotencyService } from '../../infrastructure/idempotency/idempotency.service.js';
@@ -127,6 +128,7 @@ export class ScheduledEventsService {
       where: {
         userId,
         status: query.status,
+        ...(query.open && { AND: [{ status: { in: PAYABLE } }] }),
         dueDate: start || end ? { gte: start, lte: end } : undefined,
         ...(after && {
           OR: [
@@ -153,7 +155,12 @@ export class ScheduledEventsService {
   }
 }
 
-const PAYABLE: string[] = ['EXPECTED', 'CONFIRMED', 'DELAYED', 'OVERDUE'];
+const PAYABLE: FinancialEventStatus[] = [
+  'EXPECTED',
+  'CONFIRMED',
+  'DELAYED',
+  'OVERDUE',
+];
 
 export interface PaymentView {
   eventId: string;
