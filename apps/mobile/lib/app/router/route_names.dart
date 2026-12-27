@@ -14,6 +14,8 @@ abstract final class RoutePaths {
   static const onboardingBalance = '/onboarding/balance';
 
   static const home = '/';
+  static const transactions = '/transactions';
+  static String transaction(String id) => '/transactions/$id';
   static const more = '/more';
   static const accounts = '/more/accounts';
   static const newAccount = '/more/accounts/new';

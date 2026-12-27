@@ -56,7 +56,9 @@ void main() {
     final state = c.read(transactionsProvider(all)).value!;
     expect(state.items, hasLength(2));
     expect(state.loadMoreError?.kind, FailureKind.network);
-    await notifier.loadMore();
+    await notifier.loadMore(); // scrolling: no automatic retry
+    expect(ids(), hasLength(2));
+    await notifier.loadMore(retry: true);
     expect(ids(), hasLength(4));
     expect(c.read(transactionsProvider(all)).value!.loadMoreError, isNull);
   });

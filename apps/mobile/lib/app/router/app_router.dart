@@ -15,6 +15,8 @@ import '../../features/onboarding/presentation/pages/onboarding_intro_page.dart'
 import '../../features/onboarding/presentation/pages/opening_balance_page.dart';
 import '../../features/onboarding/presentation/pages/timezone_page.dart';
 import '../../features/settings/presentation/pages/more_page.dart';
+import '../../features/transactions/presentation/pages/transaction_details_page.dart';
+import '../../features/transactions/presentation/pages/transactions_page.dart';
 import '../session/session_providers.dart';
 import '../shell/main_shell.dart';
 import '../session/starting_page.dart';
@@ -47,6 +49,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         branches: [
           StatefulShellBranch(
             routes: [_page(RoutePaths.home, () => const HomePage())],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.transactions,
+                builder: (context, state) => const TransactionsPage(),
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) => TransactionDetailsPage(
+                      transactionId: state.pathParameters['id']!,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [

@@ -65,9 +65,12 @@ class TransactionsNotifier extends AsyncNotifier<TransactionList> {
   }
 
   /// Appends the next page; a failure is kept on the state, not thrown.
-  Future<void> loadMore() async {
+  /// After a failure only an explicit [retry] tries again, so scrolling
+  /// while offline doesn't hammer the server.
+  Future<void> loadMore({bool retry = false}) async {
     final current = state.value;
     if (current == null || !current.hasMore || current.loadingMore) return;
+    if (current.loadMoreError != null && !retry) return;
     state = AsyncData(
       current.copyWith(loadingMore: true, loadMoreError: () => null),
     );
