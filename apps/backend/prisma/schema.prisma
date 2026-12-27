@@ -765,6 +765,9 @@ model ScenarioEvent {
 
   scenarioId String @map("scenario_id") @db.Uuid
 
+  /// Order within the scenario (0-based); results refer to events by it.
+  position Int @default(0)
+
   type ScenarioEventType
 
   amount   BigInt?
@@ -781,7 +784,7 @@ model ScenarioEvent {
 
   scenario Scenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
 
-  @@index([scenarioId])
+  @@unique([scenarioId, position])
   @@map("scenario_events")
 }
 

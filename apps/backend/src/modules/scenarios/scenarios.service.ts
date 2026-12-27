@@ -8,11 +8,12 @@ import { SnapshotService } from '../forecasting/snapshot.service.js';
 import { parseScenarioEvent } from './domain/scenario-event.js';
 import type { CreateScenarioDto } from './dto/create-scenario.dto.js';
 import type { ScenarioEventDto } from './dto/scenario-event.dto.js';
+import type { UpdateScenarioDto } from './dto/update-scenario.dto.js';
 
 export const DEFAULT_SCENARIO_HORIZON = 30;
 
 const withEvents = {
-  events: { orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }] },
+  events: { orderBy: { position: 'asc' as const } },
 };
 
 /**
@@ -64,6 +65,45 @@ export class ScenariosService {
     return scenario;
   }
 
+  /**
+   * Updates a scenario (Task 6.1.6). New events replace the old ones; the
+   * snapshot stays (recalculate to use a newer one).
+   */
+  async update(userId: string, scenarioId: string, input: UpdateScenarioDto) {
+    if (input.events) assertParseable(input.events);
+    await this.get(userId, scenarioId);
+    return this.prisma.$transaction(async (tx) => {
+      if (input.events) {
+        await tx.scenarioEvent.deleteMany({ where: { scenarioId } });
+      }
+      return tx.scenario.update({
+        where: { id: scenarioId },
+        data: {
+          name: input.name,
+          description: input.description,
+          horizonDays: input.horizonDays,
+          ...(input.events
+            ? { events: { create: input.events.map(toEventRow) } }
+            : {}),
+        },
+        include: withEvents,
+      });
+    });
+  }
+
+  /**
+   * Deletes a scenario with its events and results (Task 6.1.7). Real
+   * records are untouched, and the snapshot stays (it is immutable and may
+   * back forecasts or other scenarios).
+   */
+  async remove(userId: string, scenarioId: string) {
+    const { count } = await this.prisma.scenario.deleteMany({
+      where: { id: scenarioId, userId },
+    });
+    if (count === 0) throw notFound('We could not find that scenario.');
+    return { scenarioId, deleted: true as const };
+  }
+
   /** The given snapshot if it is the user's, else a fresh one. */
   private async snapshotFor(userId: string, snapshotId?: string) {
     if (snapshotId) {
@@ -111,8 +151,9 @@ export function notFound(message: string) {
   );
 }
 
-function toEventRow(e: ScenarioEventDto) {
+function toEventRow(e: ScenarioEventDto, position: number) {
   return {
+    position,
     type: e.type,
     amount: e.amount === undefined ? null : BigInt(e.amount),
     currency: e.currency ?? null,

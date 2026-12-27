@@ -174,3 +174,83 @@ describe('Scenario retrieval (Task 6.1.5)', () => {
     await as(me, http().get('/api/v1/scenarios/nope')).expect(404);
   });
 });
+
+describe('Scenario updates (Task 6.1.6)', () => {
+  it('renames and replaces events, keeping the snapshot', async () => {
+    const { me, post } = await household();
+    const s = await post('/api/v1/scenarios', { name: 'A', events: [phone()] });
+    const income = {
+      type: 'ONE_TIME_INCOME',
+      amount: '50000',
+      currency: 'GHS',
+      eventDate: day(3),
+    };
+    const res = await as(me, http().patch(`/api/v1/scenarios/${s.scenarioId}`))
+      .send({
+        name: 'Phone and gig',
+        horizonDays: 60,
+        events: [phone(day(4)), income],
+      })
+      .expect(200);
+    expect(res.body.data).toMatchObject({
+      name: 'Phone and gig',
+      horizonDays: 60,
+      snapshotId: s.snapshotId,
+      events: [phone(day(4)), income],
+    });
+    const renamed = await as(
+      me,
+      http().patch(`/api/v1/scenarios/${s.scenarioId}`),
+    )
+      .send({ name: 'Only name' })
+      .expect(200);
+    expect(renamed.body.data.events).toHaveLength(2);
+  });
+
+  it('validates and is scoped to the owner', async () => {
+    const { me, post } = await household();
+    const s = await post('/api/v1/scenarios', { name: 'A', events: [phone()] });
+    await as(me, http().patch(`/api/v1/scenarios/${s.scenarioId}`))
+      .send({ events: [] })
+      .expect(400);
+    await as(me, http().patch(`/api/v1/scenarios/${s.scenarioId}`))
+      .send({ events: [{ type: 'INCOME_DELAY', delayDays: 2 }] })
+      .expect(422);
+    const other = await household();
+    await as(other.me, http().patch(`/api/v1/scenarios/${s.scenarioId}`))
+      .send({ name: 'X' })
+      .expect(404);
+  });
+});
+
+describe('Scenario deletion (Task 6.1.7)', () => {
+  it('deletes the scenario and nothing real', async () => {
+    const { me, post } = await household();
+    const s = await post('/api/v1/scenarios', { name: 'A', events: [phone()] });
+    const other = await household();
+    await as(
+      other.me,
+      http().delete(`/api/v1/scenarios/${s.scenarioId}`),
+    ).expect(404);
+    const txBefore = await ctx.prisma.transaction.count({
+      where: { userId: me.id },
+    });
+    const res = await as(
+      me,
+      http().delete(`/api/v1/scenarios/${s.scenarioId}`),
+    ).expect(200);
+    expect(res.body.data).toEqual({ scenarioId: s.scenarioId, deleted: true });
+    await as(me, http().get(`/api/v1/scenarios/${s.scenarioId}`)).expect(404);
+    expect(
+      await ctx.prisma.scenarioEvent.count({
+        where: { scenarioId: s.scenarioId },
+      }),
+    ).toBe(0);
+    expect(
+      await ctx.prisma.financialSnapshot.count({ where: { id: s.snapshotId } }),
+    ).toBe(1);
+    expect(
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+    ).toBe(txBefore);
+  });
+});
