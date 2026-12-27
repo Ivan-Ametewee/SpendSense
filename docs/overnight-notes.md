@@ -13,6 +13,16 @@
 
 ## Morning summary
 
+**Update, 27 Dec (Phase 11, the app's money screens):**
+- **Accounts (11.1):** list, add, rename, archive and restore, under More.
+- **Transactions (11.2):** a Transactions tab, grouped by day, with pages that load as you scroll and filters (kind, account, dates). One Record screen covers expense, income and transfer, with categories; a retry can never record twice. Details show reversal links, plus Correct and Reverse.
+- **Categories (11.3):** the defaults, plus making your own from the Record form.
+- **Expected income (11.4):** More > Expected income. Add income you expect, see what's late, confirm it arrived (into an account, maybe a different amount) or say it isn't coming.
+- **Backend, two small additions for the app:** reversal links on listed transactions (`febc607`) and `GET /expected-income?open=true` (`41626f8`). Their integration specs pass.
+- **Checks:** 161 Flutter tests; `flutter analyze` clean; the debug APK builds.
+- **What broke:** nothing is left broken. Test-only snags (lazy lists, finders) were fixed along the way.
+- **☕ Where to start:** still question 3 (try the app on your phone). Next up: 11.5 commitments.
+
 **Update, 27 Dec (Phases 9 and 10):**
 - **Phase 9, notifications:** `GET /notifications` (status filter, cursor paging), `GET /notifications/:id`, `POST …/read`, `POST …/dismiss`, and `GET/PATCH /notifications/preferences` (per-kind switches, quiet hours, bill reminder lead time, DAILY/WEEKLY repeats).
 - **Alerts (9.3):** `AlertsService.evaluate(userId)` creates bill reminders, projected shortfall or buffer alerts, late-income alerts and low-funds alerts, from records and the deterministic forecast only. Duplicates are impossible (9.2.5, a unique key per alert), so it is safe to run often.
@@ -181,6 +191,17 @@ Nothing is left on a branch.
 | 10.2.7 Session persistence | ✅ | a8bb684 | Secure storage |
 | 10.2.8-10.2.9 Sign-out, route protection | ✅ | ab9e1d3 | |
 | 10.3.1-10.3.9 Onboarding | ✅ | ebb9bd6 | |
+| 11.1.1-11.1.5 Accounts | ✅ | 96217b6…650a769 | |
+| Backend: reversal links in transaction lists | ✅ | febc607 | For 11.2.4 |
+| 11.2.1-11.2.3 Transaction model, repository, state | ✅ | 7dc48e3, cb2aa90, aa9e234 | |
+| 11.2.4, 11.2.5, 11.2.14 List, details, paging | ✅ | 9cd8701 | |
+| 11.3.1-11.3.3 Categories | ✅ | 1815207 | Done before the forms that use them |
+| 11.2.6-11.2.12 Record income, expense, transfer | ✅ | 82c482b | |
+| 11.2.13 Filters | ✅ | c2d35c0 | |
+| 11.2.15 Correct and reverse | ✅ | 42f8782 | |
+| 11.3.4-11.3.5 Custom categories | ✅ | e52a33b | |
+| Backend: `?open=true` for expected income | ✅ | 41626f8 | For 11.4.3 |
+| 11.4.1-11.4.6 Expected income | ✅ | c42b96c, 8556292 | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -383,7 +404,15 @@ Nothing is left on a branch.
   - The Supabase session (with its refresh token) is stored in Keystore/Keychain (`flutter_secure_storage`), not plain preferences. A 401 renews the token once and retries; if renewal fails, the user is signed out.
   - Onboarding has no server flag. "Done" means a profile plus at least one account, so it survives reinstalls and resumes half-way setups. The opening balance is posted by the API in the same transaction that creates the account.
   - Password minimum is 8 (Supabase's default is 6). Email confirmation is handled with a "Check your email" screen; no deep link yet.
-  - Sign-out is a temporary button on the placeholder Home until Settings exists.
+  - Sign-out lives in More (it was briefly on the placeholder Home).
+- **Flutter (Phase 11):**
+  - Transactions, income and transfers are recorded on one Record screen with a segmented control, not three. Each entry has one idempotency key, reused on retry and renewed when you switch kind, so a timed-out save can't post twice.
+  - Nothing is edited in place. Correct = the server reverses the original and records the replacement (income and expense only). Reverse works for any posted transaction, transfers included. A reversal shows as money back; its original is struck through as Reversed.
+  - After a failed page, the list waits for "Try again" instead of retrying on every scroll.
+  - Expected income uses its notes as "what it is" (required in the app). Income sources aren't in the app yet: no task asks for them, and the API works without one.
+  - The expected income list fetches all open items at once (a person has a handful). It uses a new `open=true` filter instead of paging through old received ones.
+  - The expected amount is sent on receipt only when it differs, so the server keeps "expected vs received" exact.
+  - A shared `DataKindChip` marks figures that aren't recorded facts (skill §4): Expected, Projected, What if.
 
 ## Task log
 
