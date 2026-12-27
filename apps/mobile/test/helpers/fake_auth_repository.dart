@@ -19,6 +19,12 @@ class FakeAuthRepository implements AuthRepository {
   @override
   bool get isSignedIn => _signedIn;
 
+  /// The id reported while signed in.
+  String currentUser = 'user-1';
+
+  @override
+  String? get userId => _signedIn ? currentUser : null;
+
   @override
   Stream<bool> get signedInChanges => _changes.stream;
 

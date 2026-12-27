@@ -13,6 +13,9 @@ abstract interface class AuthRepository {
   /// Whether a session exists now (restored at startup, Task 10.2.7).
   bool get isSignedIn;
 
+  /// The signed-in user's id, or null.
+  String? get userId;
+
   /// Emits whenever the user signs in or out (incl. an expired session).
   Stream<bool> get signedInChanges;
 

@@ -39,3 +39,13 @@ final authStatusProvider = Provider<AuthStatus>((ref) {
   ref.onDispose(status.dispose);
   return status;
 });
+
+/// The signed-in user's id. User data providers watch it, so cached
+/// records are dropped when the user signs out or someone else signs in.
+final currentUserIdProvider = Provider<String?>((ref) {
+  final status = ref.watch(authStatusProvider);
+  void changed() => ref.invalidateSelf();
+  status.addListener(changed);
+  ref.onDispose(() => status.removeListener(changed));
+  return status.isSignedIn ? ref.watch(authRepositoryProvider).userId : null;
+});
