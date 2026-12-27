@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:spendsense/core/errors/app_failure.dart';
 import 'package:spendsense/features/transactions/data/transaction_repository.dart';
 import 'package:spendsense/features/transactions/domain/transaction.dart';
@@ -40,6 +42,9 @@ class FakeTransactionRepository implements TransactionRepository {
   final List<Transaction> items;
   final int pageSize;
   AppFailure? failure;
+
+  /// While set, list reads wait for it (loading-state tests).
+  Completer<void>? hold;
   final calls = <String>[];
 
   /// [calls] without the list reads.
@@ -62,6 +67,7 @@ class FakeTransactionRepository implements TransactionRepository {
   }) async {
     calls.add('list ${cursor ?? '-'}');
     filters.add(filter);
+    await hold?.future;
     _fail();
     final matching = items
         .where((t) => filter.type == null || t.type == filter.type)

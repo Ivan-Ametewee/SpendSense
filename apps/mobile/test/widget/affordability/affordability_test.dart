@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -50,6 +52,7 @@ class _Fake implements AffordabilityRepository {
   final asked = <(Money, DateTime?, String?)>[];
   Map<String, Object?> json = _json();
   AppFailure? failure;
+  Completer<void>? hold;
 
   @override
   Future<AffordabilityAssessment> assess(
@@ -58,6 +61,7 @@ class _Fake implements AffordabilityRepository {
     String? description,
   }) async {
     asked.add((amount, date, description));
+    await hold?.future;
     final f = failure;
     failure = null;
     if (f != null) throw f;
@@ -94,7 +98,11 @@ Future<void> _open(
   await tester.pumpAndSettle();
 }
 
-Future<void> _check(WidgetTester tester, String price) async {
+Future<void> _check(
+  WidgetTester tester,
+  String price, {
+  bool settle = true,
+}) async {
   await tester.enterText(_field('Price'), price);
   await tester.scrollUntilVisible(
     find.widgetWithText(FilledButton, 'Check').hitTestable(),
@@ -107,7 +115,7 @@ Future<void> _check(WidgetTester tester, String price) async {
         .first,
   );
   await tester.tap(find.widgetWithText(FilledButton, 'Check'));
-  await tester.pumpAndSettle();
+  settle ? await tester.pumpAndSettle() : await tester.pump();
 }
 
 void main() {
@@ -199,6 +207,19 @@ void main() {
       findsOneWidget,
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Comfortable'), findsOneWidget);
+  });
+
+  testWidgets('checking shows a spinner and locks the form (16.2)', (
+    tester,
+  ) async {
+    final repo = _Fake()..hold = Completer();
+    await _open(tester, repo);
+    await _check(tester, '600', settle: false);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(tester.widget<TextFormField>(_field('Price')).enabled, isFalse);
+    repo.hold!.complete();
     await tester.pumpAndSettle();
     expect(find.text('Comfortable'), findsOneWidget);
   });

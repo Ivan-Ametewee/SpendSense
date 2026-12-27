@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -49,11 +51,13 @@ class _FakeScenarios implements ScenarioRepository {
   final simulated = <List<WhatIf>>[];
   final store = <SavedScenario>[];
   AppFailure? failure;
+  Completer<void>? hold;
   Map<String, Object?> result = _resultJson();
 
   @override
   Future<ScenarioResult> simulate(List<WhatIf> events) async {
     simulated.add(events);
+    await hold?.future;
     final f = failure;
     failure = null;
     if (f != null) throw f;
@@ -262,6 +266,29 @@ void main() {
     await tester.tap(find.text('Add change'));
     await tester.pumpAndSettle();
     expect(find.text('Add change'), findsOneWidget);
+  });
+
+  testWidgets('working shows a spinner and locks the list (16.2.8)', (
+    tester,
+  ) async {
+    final repo = _FakeScenarios()..hold = Completer();
+    await _open(tester, repo);
+    await _addSpend(tester);
+    await tester.tap(find.text('See the effect'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.byWidgetPredicate((w) => w is OutlinedButton),
+          )
+          .onPressed,
+      isNull,
+    );
+    repo.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.textContaining('lowest balance would be'), findsOneWidget);
   });
 
   testWidgets('errors offer a retry', (tester) async {

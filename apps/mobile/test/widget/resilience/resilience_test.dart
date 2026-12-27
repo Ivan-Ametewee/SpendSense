@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import 'package:spendsense/features/resilience/data/resilience_repository.dart';
 import 'package:spendsense/features/resilience/domain/resilience.dart';
 import 'package:spendsense/features/resilience/presentation/providers/resilience_providers.dart';
 
+import 'package:spendsense/shared/widgets/state_views.dart';
 import '../../helpers/fake_api.dart';
 import '../../helpers/fake_auth_repository.dart';
 import '../../helpers/test_app.dart';
@@ -49,9 +52,11 @@ class _Fake implements ResilienceRepository {
 
   Map<String, Object?> json;
   AppFailure? failure;
+  Completer<void>? hold;
 
   @override
   Future<Resilience> current() async {
+    await hold?.future;
     final f = failure;
     failure = null;
     if (f != null) throw f;
@@ -63,6 +68,7 @@ Future<void> _open(
   WidgetTester tester,
   _Fake repo, {
   double textScale = 1,
+  bool settle = true,
 }) async {
   await tester.pumpWidget(
     testApp(
@@ -75,7 +81,7 @@ Future<void> _open(
   GoRouter.of(
     tester.element(find.byType(NavigationBar)),
   ).go(RoutePaths.resilience);
-  await tester.pumpAndSettle();
+  settle ? await tester.pumpAndSettle() : await tester.pump();
 }
 
 Future<void> _see(WidgetTester tester, Finder f) => tester.scrollUntilVisible(
@@ -85,6 +91,15 @@ Future<void> _see(WidgetTester tester, Finder f) => tester.scrollUntilVisible(
 );
 
 void main() {
+  testWidgets('loading shows skeletons (16.2)', (tester) async {
+    final repo = _Fake()..hold = Completer();
+    await _open(tester, repo, settle: false);
+    expect(find.byType(SkeletonBox), findsNWidgets(3));
+    repo.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(SkeletonBox), findsNothing);
+  });
+
   test('repository reads the indicators (12.4.8)', () async {
     final (api, http) = fakeApi((_) => (200, ok(_json())));
     final r = await ApiResilienceRepository(api).current();

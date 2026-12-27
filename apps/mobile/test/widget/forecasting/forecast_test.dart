@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/core/errors/app_failure.dart';
@@ -7,6 +9,7 @@ import 'package:spendsense/features/forecasting/domain/forecast.dart';
 import 'package:spendsense/features/forecasting/presentation/providers/forecast_providers.dart';
 import 'package:spendsense/features/forecasting/presentation/widgets/forecast_chart.dart';
 import 'package:spendsense/shared/models/money.dart';
+import 'package:spendsense/shared/widgets/state_views.dart';
 
 import '../../helpers/fake_account_repository.dart';
 import '../../helpers/fake_api.dart';
@@ -68,6 +71,7 @@ class _FakeForecasts implements ForecastRepository {
   Forecast generated;
   String allowanceStatus;
   AppFailure? failure;
+  Completer<void>? hold;
   final calls = <String>[];
 
   void _fail() {
@@ -81,6 +85,7 @@ class _FakeForecasts implements ForecastRepository {
   @override
   Future<Forecast?> latest({int horizonDays = 30}) async {
     calls.add('latest');
+    await hold?.future;
     _fail();
     return stored;
   }
@@ -118,6 +123,7 @@ Future<void> _open(
   WidgetTester tester,
   _FakeForecasts repo, {
   double textScale = 1,
+  bool settle = true,
 }) async {
   await tester.pumpWidget(
     testApp(
@@ -133,13 +139,25 @@ Future<void> _open(
   );
   await tester.pumpAndSettle();
   await tester.tap(find.text('Plan'));
-  await tester.pumpAndSettle();
+  settle ? await tester.pumpAndSettle() : await tester.pump();
 }
 
 Future<void> _scrollTo(WidgetTester tester, Finder f) => tester
     .scrollUntilVisible(f, 200, scrollable: find.byType(Scrollable).first);
 
 void main() {
+  testWidgets('loading shows the layout skeleton (16.2.7)', (tester) async {
+    final repo = _FakeForecasts(stored: Forecast.fromJson(_forecastJson()))
+      ..hold = Completer();
+    await _open(tester, repo, settle: false);
+    expect(find.byType(SkeletonBox), findsWidgets);
+    expect(find.byType(ForecastChart), findsNothing);
+    repo.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(SkeletonBox), findsNothing);
+    expect(find.byType(ForecastChart), findsOneWidget);
+  });
+
   test('repository: latest is null before any forecast', () async {
     final (api, http) = fakeApi(
       (r) => r.method == 'GET'

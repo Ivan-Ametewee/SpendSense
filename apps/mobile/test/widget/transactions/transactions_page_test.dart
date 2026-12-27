@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/core/errors/app_failure.dart';
 import 'package:spendsense/features/accounts/presentation/providers/account_providers.dart';
 import 'package:spendsense/features/transactions/domain/transaction.dart';
 import 'package:spendsense/features/transactions/presentation/providers/transaction_providers.dart';
+import 'package:spendsense/shared/widgets/state_views.dart';
 
 import '../../helpers/fake_account_repository.dart';
 import '../../helpers/fake_auth_repository.dart';
@@ -15,6 +18,7 @@ Future<void> openTransactions(
   FakeTransactionRepository repo, {
   FakeAccountRepository? accounts,
   double textScale = 1,
+  bool settle = true,
 }) async {
   await tester.pumpWidget(
     testApp(
@@ -34,7 +38,7 @@ Future<void> openTransactions(
   );
   await tester.pumpAndSettle();
   await tester.tap(find.text('Transactions').last);
-  await tester.pumpAndSettle();
+  settle ? await tester.pumpAndSettle() : await tester.pump();
 }
 
 /// The vertical transaction list (the filter bar scrolls sideways).
@@ -45,6 +49,17 @@ final _list = find
 void main() {
   final now = DateTime.now();
   final yesterday = now.subtract(const Duration(days: 1));
+
+  testWidgets('loading shows skeletons (16.2.5)', (tester) async {
+    final repo = FakeTransactionRepository([
+      testTransaction(id: 't1', description: 'Trotro', date: now),
+    ])..hold = Completer();
+    await openTransactions(tester, repo, settle: false);
+    expect(find.byType(SkeletonList), findsOneWidget);
+    repo.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Trotro'), findsOneWidget);
+  });
 
   testWidgets('groups by day with signed amounts and account names', (
     tester,
