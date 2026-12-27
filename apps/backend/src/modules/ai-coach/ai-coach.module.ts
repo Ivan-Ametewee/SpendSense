@@ -8,6 +8,7 @@ import { FinancialOverviewService } from '../overview/financial-overview.service
 import { OverviewModule } from '../overview/overview.module.js';
 import { ScenarioSimulationService } from '../scenarios/scenario-simulation.service.js';
 import { ScenariosModule } from '../scenarios/scenarios.module.js';
+import { ExplanationService } from './application/explanation.service.js';
 import { IntentClassifierService } from './application/intent-classifier.service.js';
 import {
   affordabilityTool,
@@ -65,7 +66,13 @@ import { OpenRouterProvider } from './infrastructure/openrouter.provider.js';
         ]),
     },
     ToolExecutorService,
+    ExplanationService,
   ],
-  exports: [AI_MODEL_PROVIDER, IntentClassifierService, ToolExecutorService],
+  exports: [
+    AI_MODEL_PROVIDER,
+    IntentClassifierService,
+    ToolExecutorService,
+    ExplanationService,
+  ],
 })
 export class AiCoachModule {}
