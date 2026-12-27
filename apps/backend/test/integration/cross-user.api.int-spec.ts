@@ -401,4 +401,38 @@ describe('Cross-user access', () => {
       await ctx.prisma.debtPayment.count({ where: { debtId: debt.id } }),
     ).toBe(0);
   });
+
+  it("cannot read, change, recalculate or delete another user's scenario", async () => {
+    await bobAccountId();
+    const day = new Date().toISOString().slice(0, 10);
+    const scenario = (
+      await request(server())
+        .post('/api/v1/scenarios')
+        .set('Authorization', `Bearer ${bob.token}`)
+        .send({
+          name: 'Phone',
+          events: [
+            {
+              type: 'ONE_TIME_EXPENSE',
+              amount: '5000',
+              currency: 'GHS',
+              eventDate: day,
+            },
+          ],
+        })
+        .expect(201)
+    ).body.data.scenarioId as string;
+    const path = `/api/v1/scenarios/${scenario}`;
+    await asAlice(request(server()).get(path)).expect(404);
+    await asAlice(request(server()).get(`${path}/results`)).expect(404);
+    await asAlice(request(server()).post(`${path}/recalculate`)).expect(404);
+    await asAlice(request(server()).patch(path))
+      .send({ name: 'Mine' })
+      .expect(404);
+    await asAlice(request(server()).delete(path)).expect(404);
+    const still = await ctx.prisma.scenario.findUniqueOrThrow({
+      where: { id: scenario },
+    });
+    expect(still.name).toBe('Phone');
+  });
 });

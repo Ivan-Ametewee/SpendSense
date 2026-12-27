@@ -70,6 +70,10 @@ describe('notification creation and listing (Tasks 9.1.1-9.1.3)', () => {
     await as(other, http().post(`/api/v1/notifications/${n.id}/read`)).expect(
       404,
     );
+    await as(
+      other,
+      http().post(`/api/v1/notifications/${n.id}/dismiss`),
+    ).expect(404);
   });
 });
 
