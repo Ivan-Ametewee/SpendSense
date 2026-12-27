@@ -91,3 +91,21 @@ export function dailyAllowance(
     nextCriticalDate: next,
   };
 }
+
+/**
+ * Weekly spending allowance (Task 5.5.4): seven days' share of the same
+ * funds, never more than all of them (a period shorter than a week gets
+ * everything that is spare).
+ */
+export function weeklyAllowance(
+  result: Pick<ForecastResult, 'lowestProjectedBalance' | 'points'>,
+  safetyBuffer: bigint,
+): Allowance {
+  const daily = dailyAllowance(result, safetyBuffer);
+  const week = (daily.discretionaryFunds * 7n) / BigInt(daily.days);
+  return {
+    ...daily,
+    recommendedAmount:
+      week < daily.discretionaryFunds ? week : daily.discretionaryFunds,
+  };
+}

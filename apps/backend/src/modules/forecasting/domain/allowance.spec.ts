@@ -3,6 +3,7 @@ import {
   dailyAllowance,
   discretionaryFunds,
   fundsAfterCommitments,
+  weeklyAllowance,
 } from './allowance.js';
 
 describe('discretionaryFunds (5.5.1)', () => {
@@ -98,5 +99,17 @@ describe('dailyAllowance (5.5.3)', () => {
     expect(dailyAllowance(series([10n, 10n, 10n]), 0n).recommendedAmount).toBe(
       3n,
     );
+  });
+});
+
+describe('weeklyAllowance (5.5.4)', () => {
+  it('is seven days of the same funds', () => {
+    const a = weeklyAllowance(series(Array(30).fill(30_000n)), 0n);
+    expect([a.days, a.recommendedAmount]).toEqual([30, 7_000n]);
+  });
+
+  it('never exceeds everything spare when money arrives within a week', () => {
+    const a = weeklyAllowance(series(Array(30).fill(30_000n), [3]), 0n);
+    expect([a.days, a.recommendedAmount]).toEqual([3, 30_000n]);
   });
 });
