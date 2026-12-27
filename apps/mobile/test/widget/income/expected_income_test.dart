@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/core/errors/app_failure.dart';
 import 'package:spendsense/features/accounts/presentation/providers/account_providers.dart';
 import 'package:spendsense/features/categories/presentation/providers/category_providers.dart';
-import 'package:spendsense/features/income/presentation/pages/expected_income_page.dart';
 import 'package:spendsense/features/income/presentation/providers/income_providers.dart';
 import 'package:spendsense/features/transactions/presentation/providers/transaction_providers.dart';
 
@@ -73,15 +72,6 @@ Future<void> _tap(WidgetTester tester, Finder f) async {
 
 void main() {
   final now = DateTime.now();
-
-  test('due text', () {
-    final d = DateTime(2026, 12, 27, 10);
-    expect(dueText(DateTime(2026, 12, 27), d), 'Due today');
-    expect(dueText(DateTime(2026, 12, 28), d), 'Due tomorrow');
-    expect(dueText(DateTime(2026, 12, 26), d), 'Was due yesterday');
-    expect(dueText(DateTime(2027, 1, 5), d), 'Due Tue 5 Jan 2027');
-    expect(dueText(DateTime(2026, 12, 20), d), 'Was due Sun 20 Dec');
-  });
 
   testWidgets('lists open income marked as expected, late ones as late', (
     tester,

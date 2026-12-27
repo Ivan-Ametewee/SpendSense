@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/network_providers.dart';
+import '../../../../shared/models/api_response.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../../transactions/presentation/providers/transaction_providers.dart';
@@ -12,21 +13,13 @@ final expectedIncomeRepositoryProvider = Provider<ExpectedIncomeRepository>(
 );
 
 /// Open expected income, soonest first. A person has a handful of these,
-/// so every page is fetched (bounded, in case of a server bug).
+/// so every page is fetched.
 final openIncomeProvider = FutureProvider.autoDispose<List<ExpectedIncome>>((
   ref,
-) async {
+) {
   ref.watch(currentUserIdProvider);
   final repo = ref.watch(expectedIncomeRepositoryProvider);
-  final items = <ExpectedIncome>[];
-  String? cursor;
-  for (var i = 0; i < 10; i++) {
-    final page = await repo.listOpen(cursor: cursor, limit: 100);
-    items.addAll(page.items);
-    cursor = page.pagination.nextCursor;
-    if (!page.pagination.hasMore || cursor == null) break;
-  }
-  return items;
+  return fetchAll((cursor) => repo.listOpen(cursor: cursor, limit: 100));
 });
 
 /// Adding, receiving and cancelling expected income.

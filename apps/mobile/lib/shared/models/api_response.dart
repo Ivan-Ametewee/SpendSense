@@ -70,3 +70,19 @@ class Paged<T> {
   final List<T> items;
   final Pagination pagination;
 }
+
+/// Every page of a short list (bounded, in case of a server bug).
+Future<List<T>> fetchAll<T>(
+  Future<Paged<T>> Function(String? cursor) page, {
+  int maxPages = 10,
+}) async {
+  final items = <T>[];
+  String? cursor;
+  for (var i = 0; i < maxPages; i++) {
+    final p = await page(cursor);
+    items.addAll(p.items);
+    cursor = p.pagination.nextCursor;
+    if (!p.pagination.hasMore || cursor == null) break;
+  }
+  return items;
+}

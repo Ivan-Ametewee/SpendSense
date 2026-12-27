@@ -28,4 +28,13 @@ void main() {
       isTrue,
     );
   });
+
+  test('due text', () {
+    final d = DateTime(2026, 12, 27, 10);
+    expect(DateFormatter.due(DateTime(2026, 12, 27), d), 'Due today');
+    expect(DateFormatter.due(DateTime(2026, 12, 28), d), 'Due tomorrow');
+    expect(DateFormatter.due(DateTime(2026, 12, 26), d), 'Was due yesterday');
+    expect(DateFormatter.due(DateTime(2027, 1, 5), d), 'Due Tue 5 Jan 2027');
+    expect(DateFormatter.due(DateTime(2026, 12, 20), d), 'Was due Sun 20 Dec');
+  });
 }

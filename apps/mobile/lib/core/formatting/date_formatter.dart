@@ -44,4 +44,16 @@ abstract final class DateFormatter {
   /// Whether two instants fall on the same local calendar day.
   static bool sameDay(DateTime a, DateTime b) =>
       _day(a.toLocal()) == _day(b.toLocal());
+
+  /// "Due today", "Due tomorrow", "Due Mon 5 Jan", "Was due Fri 26 Dec".
+  static String due(DateTime day, DateTime now) {
+    final today = _day(now);
+    final d = _day(day);
+    final diff = d.difference(today).inDays;
+    if (diff == 0) return 'Due today';
+    if (diff == 1) return 'Due tomorrow';
+    if (diff == -1) return 'Was due yesterday';
+    final label = dayHeader(d, now);
+    return diff < 0 ? 'Was due $label' : 'Due $label';
+  }
 }

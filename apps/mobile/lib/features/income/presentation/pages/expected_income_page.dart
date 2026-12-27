@@ -84,7 +84,7 @@ class _IncomeTile extends StatelessWidget {
           runSpacing: AppSpacing.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(dueText(e.expectedDate, DateTime.now())),
+            Text(DateFormatter.due(e.expectedDate, DateTime.now())),
             DataKindChip(
               DataKind.expected,
               label: late ? 'Late' : e.status.label,
@@ -96,16 +96,4 @@ class _IncomeTile extends StatelessWidget {
       trailing: MoneyText(e.amount, style: theme.textTheme.titleMedium),
     );
   }
-}
-
-/// "Due today", "Due tomorrow", "Due Mon 5 Jan", "Was due Fri 26 Dec".
-String dueText(DateTime day, DateTime now) {
-  final today = DateTime(now.year, now.month, now.day);
-  final d = DateTime(day.year, day.month, day.day);
-  final diff = d.difference(today).inDays;
-  if (diff == 0) return 'Due today';
-  if (diff == 1) return 'Due tomorrow';
-  if (diff == -1) return 'Was due yesterday';
-  final label = DateFormatter.dayHeader(d, now);
-  return diff < 0 ? 'Was due $label' : 'Due $label';
 }

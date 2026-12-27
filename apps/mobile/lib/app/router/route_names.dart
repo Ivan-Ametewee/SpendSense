@@ -23,6 +23,8 @@ abstract final class RoutePaths {
   static const more = '/more';
   static const expectedIncome = '/more/income';
   static const newExpectedIncome = '/more/income/new';
+  static const bills = '/more/bills';
+  static const newCommitment = '/more/bills/new';
   static const accounts = '/more/accounts';
   static const newAccount = '/more/accounts/new';
   static String account(String id) => '/more/accounts/$id';
