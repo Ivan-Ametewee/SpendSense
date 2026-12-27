@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -10,6 +11,7 @@ import {
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
+import { CompareScenariosDto } from './dto/compare-scenarios.dto.js';
 import { CreateScenarioDto } from './dto/create-scenario.dto.js';
 import { UpdateScenarioDto } from './dto/update-scenario.dto.js';
 import { ScenarioSimulationService } from './scenario-simulation.service.js';
@@ -52,6 +54,25 @@ export class ScenariosController {
     return ok(
       toScenarioResultView(scenario.id, scenario.results[0], { points: true }),
     );
+  }
+
+  /** Compares scenarios on one baseline (§17.7). */
+  @Post('compare')
+  @HttpCode(200)
+  async compare(
+    @CurrentUserId() userId: string,
+    @Body() body: CompareScenariosDto,
+  ) {
+    const c = await this.scenarios.compare(userId, body.scenarioIds);
+    return ok({
+      ...c,
+      baselineMinimumBalance: c.baselineMinimumBalance.toString(),
+      comparisons: c.comparisons.map((x) => ({
+        ...x,
+        minimumBalance: x.minimumBalance.toString(),
+        difference: x.difference.toString(),
+      })),
+    });
   }
 
   /**

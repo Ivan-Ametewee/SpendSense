@@ -491,3 +491,78 @@ describe('Scenario simulation endpoint (Task 6.3.2)', () => {
     });
   });
 });
+
+describe('Scenario comparison endpoint (Task 6.3.3)', () => {
+  it('compares scenarios on one snapshot and horizon', async () => {
+    const { me, post } = await household();
+    const a = await post('/api/v1/scenarios', {
+      name: 'Phone',
+      events: [phone()],
+    });
+    const b = await post('/api/v1/scenarios', {
+      name: 'Cheaper phone',
+      snapshotId: a.snapshotId,
+      events: [{ ...phone(), amount: '10000' }],
+    });
+    const res = await as(me, http().post('/api/v1/scenarios/compare'))
+      .send({ scenarioIds: [a.scenarioId, b.scenarioId] })
+      .expect(200);
+    expect(res.body.data).toMatchObject({
+      currency: 'GHS',
+      snapshotId: a.snapshotId,
+      horizonDays: 30,
+      baselineMinimumBalance: '20000',
+      comparisons: [
+        {
+          scenarioId: a.scenarioId,
+          name: 'Phone',
+          minimumBalance: '-60000',
+          safetyBufferBreached: true,
+          riskDate: day(5),
+        },
+        {
+          scenarioId: b.scenarioId,
+          name: 'Cheaper phone',
+          minimumBalance: '10000',
+          safetyBufferBreached: false,
+          riskDate: null,
+        },
+      ],
+    });
+  });
+
+  it('refuses different baselines, naming what differs', async () => {
+    const { me, post } = await household();
+    const a = await post('/api/v1/scenarios', { name: 'A', events: [phone()] });
+    const b = await post('/api/v1/scenarios', { name: 'B', events: [phone()] }); // its own snapshot
+    const c = await post('/api/v1/scenarios', {
+      name: 'C',
+      snapshotId: a.snapshotId,
+      horizonDays: 14,
+      events: [phone()],
+    });
+    const res = await as(me, http().post('/api/v1/scenarios/compare'))
+      .send({ scenarioIds: [a.scenarioId, b.scenarioId, c.scenarioId] })
+      .expect(422);
+    expect(res.body.error.code).toBe('SCENARIO_BASELINE_MISMATCH');
+    expect(
+      res.body.error.details.map((d: { field: string }) => d.field),
+    ).toEqual(['snapshotId', 'horizonDays']);
+  });
+
+  it('only compares the user’s own scenarios, at least two', async () => {
+    const { me, post } = await household();
+    const a = await post('/api/v1/scenarios', { name: 'A', events: [phone()] });
+    const other = await household();
+    const theirs = await other.post('/api/v1/scenarios', {
+      name: 'T',
+      events: [phone()],
+    });
+    await as(me, http().post('/api/v1/scenarios/compare'))
+      .send({ scenarioIds: [a.scenarioId, theirs.scenarioId] })
+      .expect(404);
+    await as(me, http().post('/api/v1/scenarios/compare'))
+      .send({ scenarioIds: [a.scenarioId] })
+      .expect(400);
+  });
+});

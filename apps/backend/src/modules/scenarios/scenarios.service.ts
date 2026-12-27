@@ -5,6 +5,7 @@ import { ErrorCode } from '../../common/exceptions/error-codes.js';
 import { parseDateOnly } from '../../common/validation/date-only.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { SnapshotService } from '../forecasting/snapshot.service.js';
+import { baselineDifferences } from './domain/scenario-comparison.js';
 import { parseScenarioEvent } from './domain/scenario-event.js';
 import type { CreateScenarioDto } from './dto/create-scenario.dto.js';
 import type { ScenarioEventDto } from './dto/scenario-event.dto.js';
@@ -108,6 +109,64 @@ export class ScenariosService {
     });
     if (count === 0) throw notFound('We could not find that scenario.');
     return { scenarioId, deleted: true as const };
+  }
+
+  /**
+   * Compares scenarios' latest results (Task 6.3.3). All must be the
+   * user's and share one baseline (snapshot and horizon), else 422
+   * SCENARIO_BASELINE_MISMATCH naming what differs.
+   */
+  async compare(userId: string, scenarioIds: readonly string[]) {
+    const found = await this.prisma.scenario.findMany({
+      where: { id: { in: [...scenarioIds] }, userId },
+      include: withLatestResult,
+    });
+    if (found.length !== scenarioIds.length) {
+      throw notFound('We could not find one of those scenarios.');
+    }
+    const byId = new Map(found.map((s) => [s.id, s] as const));
+    const rows = scenarioIds.map((id) => {
+      const scenario = byId.get(id)!;
+      const result = scenario.results[0];
+      const data = result.resultData as {
+        snapshotId: string;
+        horizonDays: number;
+        currency: string;
+        scenarioRiskDate: string | null;
+      };
+      return { scenario, result, data };
+    });
+    const differences = baselineDifferences(
+      rows.map((r) => ({
+        scenarioId: r.scenario.id,
+        snapshotId: r.data.snapshotId,
+        horizonDays: r.data.horizonDays,
+      })),
+    );
+    if (differences.length > 0) {
+      throw new AppException(
+        ErrorCode.SCENARIO_BASELINE_MISMATCH,
+        'These scenarios cannot be compared: their baselines differ.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        differences,
+      );
+    }
+    const first = rows[0];
+    return {
+      currency: first.data.currency,
+      snapshotId: first.data.snapshotId,
+      horizonDays: first.data.horizonDays,
+      baselineMinimumBalance: first.result.baselineMinimumBalance,
+      comparisons: rows.map((r) => ({
+        scenarioId: r.scenario.id,
+        name: r.scenario.name,
+        minimumBalance: r.result.scenarioMinimumBalance,
+        difference: r.result.difference,
+        safetyBufferBreached: r.result.safetyBufferBreached,
+        riskDate: r.data.scenarioRiskDate,
+        calculatedAt: r.result.calculatedAt,
+      })),
+    };
   }
 
   /** The given snapshot if it is the user's, else a fresh one. */
