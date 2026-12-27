@@ -13,15 +13,18 @@
 
 ## Morning summary
 
-**Update, 27 Dec (Phase 11, the app's money screens):**
+**Update, 27 Dec (Phase 11, the app's money screens: all done):**
 - **Accounts (11.1):** list, add, rename, archive and restore, under More.
 - **Transactions (11.2):** a Transactions tab, grouped by day, with pages that load as you scroll and filters (kind, account, dates). One Record screen covers expense, income and transfer, with categories; a retry can never record twice. Details show reversal links, plus Correct and Reverse.
 - **Categories (11.3):** the defaults, plus making your own from the Record form.
 - **Expected income (11.4):** More > Expected income. Add income you expect, see what's late, confirm it arrived (into an account, maybe a different amount) or say it isn't coming.
-- **Backend, two small additions for the app:** reversal links on listed transactions (`febc607`) and `GET /expected-income?open=true` (`41626f8`). Their integration specs pass.
-- **Checks:** 161 Flutter tests; `flutter analyze` clean; the debug APK builds.
+- **Bills (11.5):** More > Bills, in two tabs. Upcoming lists bills to pay soon, with overdue ones marked; tap one to pay it from an account. All bills shows how often each repeats. Add a bill with how often it comes and whether it's essential.
+- **Savings goals (11.6):** progress cards. Save towards a goal by moving money into a savings account.
+- **Debts (11.6):** split into You owe / Owed to you / Settled. Record repayments, never more than what's left.
+- **Backend, two small additions for the app:** reversal links on listed transactions (`febc607`), plus `?open=true` on `GET /expected-income` (`41626f8`) and on `GET /scheduled-events` (`e58bd10`). Their integration specs pass.
+- **Checks:** 188 Flutter tests; `flutter analyze` clean; the debug APK builds.
 - **What broke:** nothing is left broken. Test-only snags (lazy lists, finders) were fixed along the way.
-- **☕ Where to start:** still question 3 (try the app on your phone). Next up: 11.5 commitments.
+- **☕ Where to start:** still question 3 (try the app on your phone). Next up: Phase 12, the dashboard and forecast screens.
 
 **Update, 27 Dec (Phases 9 and 10):**
 - **Phase 9, notifications:** `GET /notifications` (status filter, cursor paging), `GET /notifications/:id`, `POST …/read`, `POST …/dismiss`, and `GET/PATCH /notifications/preferences` (per-kind switches, quiet hours, bill reminder lead time, DAILY/WEEKLY repeats).
@@ -202,6 +205,10 @@ Nothing is left on a branch.
 | 11.3.4-11.3.5 Custom categories | ✅ | e52a33b | |
 | Backend: `?open=true` for expected income | ✅ | 41626f8 | For 11.4.3 |
 | 11.4.1-11.4.6 Expected income | ✅ | c42b96c, 8556292 | |
+| Backend: `?open=true` for scheduled events | ✅ | e58bd10 | For 11.5.3 |
+| 11.5.1-11.5.8 Bills (commitments) | ✅ | 45d2968, 5fee4e7 | |
+| 11.6.1-11.6.4 Savings goals | ✅ | efdae75 | |
+| 11.6.5-11.6.9 Debts | ✅ | 2aa2208 | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -413,6 +420,10 @@ Nothing is left on a branch.
   - The expected income list fetches all open items at once (a person has a handful). It uses a new `open=true` filter instead of paging through old received ones.
   - The expected amount is sent on receipt only when it differs, so the server keeps "expected vs received" exact.
   - A shared `DataKindChip` marks figures that aren't recorded facts (skill §4): Expected, Projected, What if.
+  - Bills: the form asks for an Essential switch, not a 4-level priority. The server's default (MEDIUM) applies, and the forecast doesn't need more. Pause, resume and cancel exist in the API but not in the app yet; no task asks for them.
+  - A bill, an expected income or a debt is paid in the currency of its own accounts. Only accounts in that currency are offered.
+  - A savings contribution is a transfer between two of your accounts (into a savings-type one by default), so your total doesn't change. With only one account the sheet says to add a savings account.
+  - Debts: "the money moved just now" is off by default, so an older debt doesn't change today's balances. Interest and fee splits on repayments aren't asked for yet; the whole amount counts against the principal.
 
 ## Task log
 
