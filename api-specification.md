@@ -56,6 +56,10 @@ https://api.spendsense.ai/api/v1
 
 The production hostname is a proposed convention and must be replaced with the actual deployment domain.
 
+### Interactive documentation
+
+The running server serves OpenAPI docs at `/docs` (JSON at `/docs-json`), outside the API prefix. Set `API_DOCS=false` to turn them off. The docs list every route with its tag, auth requirement, request body and query parameters (from the DTOs), the success, paginated or error envelope, and common errors. The exact `data` shape of each route is the one in this document.
+
 ## 2.2 HTTP methods
 
 | Method | Purpose |

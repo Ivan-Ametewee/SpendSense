@@ -1,3 +1,5 @@
+import { ApiExtension } from '@nestjs/swagger';
+import { PUBLIC_EXTENSION } from '../../common/openapi/openapi.js';
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import type { Response } from 'express';
@@ -6,6 +8,7 @@ import { HealthService, ReadinessResult } from './health.service.js';
 export const SERVICE_NAME = 'spendsense-backend';
 
 @Public()
+@ApiExtension(PUBLIC_EXTENSION, true)
 @Controller('health')
 export class HealthController {
   constructor(private readonly health: HealthService) {}
