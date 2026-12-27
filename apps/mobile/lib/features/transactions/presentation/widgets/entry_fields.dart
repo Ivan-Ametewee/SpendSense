@@ -119,22 +119,30 @@ class DateField extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.label = 'Date',
+    this.firstDate,
+    this.lastDate,
   });
 
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
   final bool enabled;
+  final String label;
+
+  /// Defaults: five years back to today.
+  final DateTime? firstDate;
+  final DateTime? lastDate;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final label = DateFormatter.sameDay(value, now)
+    final text = DateFormatter.sameDay(value, now)
         ? 'Today'
         : DateFormatter.date(value);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Date', style: Theme.of(context).textTheme.labelLarge),
+        Text(label, style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft),
@@ -144,13 +152,13 @@ class DateField extends StatelessWidget {
                   final picked = await showDatePicker(
                     context: context,
                     initialDate: value,
-                    firstDate: DateTime(now.year - 5),
-                    lastDate: now,
+                    firstDate: firstDate ?? DateTime(now.year - 5),
+                    lastDate: lastDate ?? now,
                   );
                   if (picked != null) onChanged(atTimeOfDay(picked, now));
                 },
           icon: const Icon(Icons.calendar_today_outlined),
-          label: Text(label),
+          label: Text(text),
         ),
       ],
     );

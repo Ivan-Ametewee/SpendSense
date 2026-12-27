@@ -24,6 +24,13 @@ class MorePage extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.go(RoutePaths.accounts),
           ),
+          ListTile(
+            leading: const Icon(Icons.event_available_outlined),
+            title: const Text('Expected income'),
+            subtitle: const Text('Pay and other money on its way'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.go(RoutePaths.expectedIncome),
+          ),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.logout),

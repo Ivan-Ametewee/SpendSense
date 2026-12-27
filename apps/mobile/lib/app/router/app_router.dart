@@ -11,6 +11,8 @@ import '../../features/authentication/presentation/pages/welcome_page.dart';
 import '../../features/dashboard/presentation/pages/home_page.dart';
 import '../../features/categories/domain/category.dart';
 import '../../features/categories/presentation/pages/new_category_page.dart';
+import '../../features/income/presentation/pages/expected_income_page.dart';
+import '../../features/income/presentation/pages/new_expected_income_page.dart';
 import '../../features/onboarding/presentation/pages/account_setup_page.dart';
 import '../../features/onboarding/presentation/pages/currency_page.dart';
 import '../../features/onboarding/presentation/pages/onboarding_intro_page.dart';
@@ -100,6 +102,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: RoutePaths.more,
                 builder: (context, state) => const MorePage(),
                 routes: [
+                  GoRoute(
+                    path: 'income',
+                    builder: (context, state) => const ExpectedIncomePage(),
+                    routes: [
+                      GoRoute(
+                        path: 'new',
+                        builder: (context, state) =>
+                            const NewExpectedIncomePage(),
+                      ),
+                    ],
+                  ),
                   GoRoute(
                     path: 'accounts',
                     builder: (context, state) => const AccountsPage(),
