@@ -5,11 +5,23 @@
 **Two things need you; neither blocks the next phases.**
 
 1. **OpenRouter key, so the coach can talk to a real model (Phase 8).** Put `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in `apps/backend/.env`. Pick a model that supports JSON output; any current OpenRouter chat model with "JSON mode" works. Until then, `POST /ai-coach/chat` returns 503 "The financial coach is not set up yet." Everything else in Phase 8 is tested with a fake model. Privacy note: the coach sends your question, recent turns, and a short list of figures (balances, bill names, projected balances) to OpenRouter and the model provider. It never sends account numbers or the full ledger. Say if that's not OK.
-2. **Two leftover test users in the dev DB.** A test run I stopped (it hit the script's old 45-minute limit) left them behind. Deleting them needs your approval, so the "db clean" check reports them until then. When you're back, either approve the purge prompt or tell me to leave them.
+2. **Upstash Redis URL (Phase 9.2 background jobs).** Create a free Upstash Redis database and put its `rediss://…` URL in `apps/backend/.env` as `REDIS_URL`. Until then 9.2.1–9.2.4 and 9.2.6 (queue, scheduled jobs, failed-job handling) wait. The alerts themselves (9.3) are built and can already be run directly.
+3. **Try the app on your phone (5 minutes); this checks real sign-in, which tests can't.** From `apps/mobile`, with the backend running (`npm run start:dev` in `apps/backend`) and the phone on USB: `adb reverse tcp:3000 tcp:3000`, then `flutter run --dart-define-from-file=config/dev.json`. Register with your real email, open the confirmation link, sign in, and go through the four setup steps. `config/dev.json` is gitignored; I filled it from the backend `.env` with only the Supabase URL and the public publishable key. If the confirmation link opens a "localhost" page, set **Site URL** in Supabase → Authentication → URL Configuration; the account is confirmed either way.
 
+- ~~Two leftover test users~~: you approved, and I deleted exactly those two (2026-12-27). The full run after that ended with "db: clean".
 - ~~Task 1.2.24 reset check~~: approved and done (2026-12-26). `npm run db:verify-migrations` creates a throwaway database, runs `prisma migrate reset` twice plus `migrate status`, checks that every app table has RLS, then drops it. All 28 migrations rebuilt cleanly both times. Your dev database was never reset. Note: when Claude runs it, Prisma asks for your consent each time; when you run it yourself, it just runs.
 
 ## Morning summary
+
+**Update, 27 Dec (Phases 9 and 10):**
+- **Phase 9, notifications:** `GET /notifications` (status filter, cursor paging), `GET /notifications/:id`, `POST …/read`, `POST …/dismiss`, and `GET/PATCH /notifications/preferences` (per-kind switches, quiet hours, bill reminder lead time, DAILY/WEEKLY repeats).
+- **Alerts (9.3):** `AlertsService.evaluate(userId)` creates bill reminders, projected shortfall or buffer alerts, late-income alerts and low-funds alerts, from records and the deterministic forecast only. Duplicates are impossible (9.2.5, a unique key per alert), so it is safe to run often.
+- **Waiting for Upstash:** the rest of 9.2, i.e. running alerts on a schedule.
+- **Full backend run:** 480 unit, 18 e2e, 647 integration tests; lint, format and build clean; db clean.
+- **Phase 10, the Flutter app foundation:** shared networking, errors, loading states and validators; Welcome, Sign in, Register (with "check your email"), session kept securely across restarts, sign-out, route protection; and four-step onboarding (currency, timezone, first account, current balance) that creates the profile, preferences and first account through the API. 84 Flutter tests; `flutter analyze` clean; the debug APK builds.
+- **What broke:** while checking a mistake of mine in 9.1 (I had overwritten an older schema test file), I found the same had happened twice before, in 5.3.9 and 6.1.3. All 3 were restored, 12 lost tests in total (commits `a4620ed`, `7874de6`). No other test file lost content.
+- **☕ Where to start:** question 3 above (try the app). Next up: Phase 11.
+
 
 **Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`), all of Phase 6 (financial time travel: `/scenarios`, simulate, compare, recalculate), all of Phase 7 (`/affordability/assess`, `/resilience`) and all of Phase 8's code (the AI coach: `/ai-coach/chat` and conversations, waiting only on your OpenRouter key).** Every task is committed on `main` and pushed, with all checks green at the last full run: 382 unit, 18 e2e and 591 integration tests; lint, format and build clean; no leftover test data.
 
@@ -158,6 +170,17 @@ Nothing is left on a branch.
 | 8.3.2-8.3.9 Controlled financial tools | ✅ | f116fe3 | |
 | 8.4.1-8.4.7 Financial explanation | ✅ | 25ff2db | |
 | 8.5.1-8.5.8 Conversation management and AI chat | ✅ | b99ddcf | |
+| 9.1.1-9.1.5 Notification foundation | ✅ | b05c969, a4620ed | + notification_preferences table |
+| 9.2.5 Duplicate prevention | ✅ | 1f96502 | Done early; rest of 9.2 waits for REDIS_URL |
+| 9.2.1-9.2.4, 9.2.6 Queue and scheduled jobs | ⏸ | | Needs your Upstash REDIS_URL |
+| 9.3.1-9.3.5 Financial alerts | ✅ | d4dd2b6 | |
+| Restore overwritten model tests (5.3.9, 6.1.3) | ✅ | 7874de6 | |
+| 10.1.1-10.1.9 Mobile architecture | ✅ | c970688…8131c82 | One commit per task |
+| 10.2.1-10.2.4 Auth screens and validation | ✅ | 5cf71de | |
+| 10.2.5-10.2.6 Supabase sign-in and registration | ✅ | 27a199d | Live sign-in: question 3 |
+| 10.2.7 Session persistence | ✅ | a8bb684 | Secure storage |
+| 10.2.8-10.2.9 Sign-out, route protection | ✅ | ab9e1d3 | |
+| 10.3.1-10.3.9 Onboarding | ✅ | ebb9bd6 | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -345,7 +368,22 @@ Nothing is left on a branch.
   - Every tool run writes an `AI_TOOL_CALL` audit record. Audit logs stay never-updatable, but can now be deleted under the same maintenance switch as the ledger (test cleanup, future account deletion).
   - Deleting a conversation removes it permanently.
 - **Test suite:** the full integration run takes about 47 min against the cloud DB. I raised the check script's limit to 90 min; the old 45-min limit is what interrupted one run.
+  - Spec files are now always created with a no-overwrite check, after the overwrite incident above.
   - **Known gap:** `tsc` over the whole project (tests included) reports two old type errors in `commitments.api.int-spec.ts` and `conversations.int-spec.ts`. The build and Vitest are unaffected; not fixed, to stay in scope.
+
+- **Notifications (Phase 9):**
+  - Preferences live in their own `notification_preferences` table (one row per user; defaults when absent). Like `user_preferences` it is reached by user id only, so it isn't in the ownership list.
+  - A notification of a kind the user switched off isn't created at all. One that falls in quiet hours is created with `scheduledAt` set to the end of the quiet hours (in the user's timezone), and the list hides it until then.
+  - Bill reminders go out once per occurrence. Ongoing problems (overdue bill, late income, projected shortfall, low funds) repeat at most once per day or week, as the user chooses. Default WEEKLY, so it doesn't nag.
+  - Low funds = "available after bills due in the next 30 days" (the overview figure) below the safety buffer, or below zero without one.
+  - The shortfall alert uses the cautious default forecast: high-confidence income only.
+- **Flutter (Phase 10):**
+  - HTTP is `dio`. One `ApiClient` turns every error into an `AppFailure` with plain-language copy. Raw server text is shown only for validation and financial-rule errors, which the backend already writes for users.
+  - The API URL defaults to `http://localhost:3000/api/v1`. With `adb reverse tcp:3000 tcp:3000` it reaches your computer from a USB phone. Plain HTTP is allowed in debug builds only.
+  - The Supabase session (with its refresh token) is stored in Keystore/Keychain (`flutter_secure_storage`), not plain preferences. A 401 renews the token once and retries; if renewal fails, the user is signed out.
+  - Onboarding has no server flag. "Done" means a profile plus at least one account, so it survives reinstalls and resumes half-way setups. The opening balance is posted by the API in the same transaction that creates the account.
+  - Password minimum is 8 (Supabase's default is 6). Email confirmation is handled with a "Check your email" screen; no deep link yet.
+  - Sign-out is a temporary button on the placeholder Home until Settings exists.
 
 ## Task log
 
