@@ -647,3 +647,125 @@ describe('Scenario history and recalculation (Task 6.3.4)', () => {
       .expect(404);
   });
 });
+
+describe('Scenario acceptance (Task 6.3.5)', () => {
+  it('no scenario operation changes real transactions, journals or balances', async () => {
+    const { me, post, salary, rent } = await household();
+    const real = async () => ({
+      transactions: await ctx.prisma.transaction.count({
+        where: { userId: me.id },
+      }),
+      journal: await ctx.prisma.journalEntry.count({
+        where: { userId: me.id },
+      }),
+      lines: await ctx.prisma.journalLine.count({
+        where: { journalEntry: { userId: me.id } },
+      }),
+      accounts: (
+        await as(me, http().get('/api/v1/accounts')).expect(200)
+      ).body.data.map((a: { id: string; balance: string }) => [
+        a.id,
+        a.balance,
+      ]),
+      income: (await as(me, http().get('/api/v1/expected-income')).expect(200))
+        .body.data,
+      commitments: (await as(me, http().get('/api/v1/commitments')).expect(200))
+        .body.data,
+    });
+    const before = await real();
+    const everything = [
+      phone(),
+      {
+        type: 'ONE_TIME_INCOME',
+        amount: '1000',
+        currency: 'GHS',
+        eventDate: day(3),
+      },
+      {
+        type: 'INCOME_DELAY',
+        delayDays: 2,
+        parameters: { expectedIncomeId: salary.id },
+      },
+      {
+        type: 'RECURRING_EXPENSE_CHANGE',
+        parameters: {
+          commitmentId: rent.id,
+          newAmount: '1',
+          effectiveDate: day(1),
+        },
+      },
+      {
+        type: 'RECURRING_EXPENSE_CHANGE',
+        amount: '500',
+        currency: 'GHS',
+        eventDate: day(1),
+        parameters: { frequency: 'WEEKLY' },
+      },
+      {
+        type: 'SAVINGS_ADJUSTMENT',
+        amount: '700',
+        currency: 'GHS',
+        eventDate: day(1),
+        parameters: { frequency: 'MONTHLY' },
+      },
+    ];
+    const s = await post('/api/v1/scenarios', {
+      name: 'Everything',
+      events: everything,
+    });
+    await post('/api/v1/scenarios/simulate', {
+      name: 'Once',
+      events: everything,
+    });
+    await as(me, http().patch(`/api/v1/scenarios/${s.scenarioId}`))
+      .send({ events: [phone()] })
+      .expect(200);
+    await as(me, http().post(`/api/v1/scenarios/${s.scenarioId}/recalculate`))
+      .send({ refreshSnapshot: true })
+      .expect(200);
+    await as(me, http().delete(`/api/v1/scenarios/${s.scenarioId}`)).expect(
+      200,
+    );
+    expect(await real()).toEqual(before);
+  });
+
+  it('the scenario baseline is the real forecast', async () => {
+    const { me, post } = await household();
+    const forecast = (
+      await as(me, http().post('/api/v1/cash-flow/forecast'))
+        .send({ horizonDays: 30 })
+        .expect(201)
+    ).body.data;
+    const s = await post('/api/v1/scenarios/simulate', {
+      name: 'Phone',
+      events: [phone()],
+    });
+    expect(s.baselineMinimumBalance).toBe(forecast.lowestProjectedBalance);
+    expect(
+      s.points.map((p: { baselineBalance: string }) => p.baselineBalance),
+    ).toEqual(
+      forecast.points.map(
+        (p: { projectedBalance: string }) => p.projectedBalance,
+      ),
+    );
+  });
+
+  it('every change in a result traces to its input event', async () => {
+    const { post } = await household();
+    const s = await post('/api/v1/scenarios/simulate', {
+      name: 'Two purchases',
+      events: [phone(day(2)), { ...phone(day(7)), amount: '5000' }],
+    });
+    const deltas = s.points.map(
+      (p: { baselineBalance: string; scenarioBalance: string }) =>
+        BigInt(p.scenarioBalance) - BigInt(p.baselineBalance),
+    );
+    expect(deltas[1]).toBe(0n);
+    expect(deltas[2]).toBe(-80000n); // event 0
+    expect(deltas[7]).toBe(-85000n); // event 0 + event 1
+    expect(s.events).toEqual([
+      phone(day(2)),
+      { ...phone(day(7)), amount: '5000' },
+    ]);
+  });
+});
