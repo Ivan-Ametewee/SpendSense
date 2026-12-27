@@ -138,3 +138,94 @@ describe('Affordability baseline and persistence (Tasks 7.1.3, 7.1.8)', () => {
     ).toBe(0);
   });
 });
+
+describe('Affordability endpoint (Task 7.3.1)', () => {
+  it('assesses the spec 18.1 example and returns its shape', async () => {
+    const { me } = await household();
+    const res = await as(me, http().post('/api/v1/affordability/assess'))
+      .send({
+        purchaseAmount: '80000',
+        currency: 'GHS',
+        purchaseDate: day(1),
+        description: 'New smartphone',
+        horizonDays: 30,
+      })
+      .expect(201);
+    expect(res.body.data).toEqual({
+      assessmentId: expect.any(String),
+      status: 'POSSIBLE_WITH_CAUTION',
+      currency: 'GHS',
+      purchaseAmount: '80000',
+      description: 'New smartphone',
+      purchaseDate: day(1),
+      horizonDays: 30,
+      currentAvailableFunds: '250000',
+      projectedPostPurchaseBalance: '170000',
+      lowestProjectedBalance: '70000',
+      lowestBalanceDate: day(13),
+      safetyBuffer: '0',
+      safetyBufferBreached: false,
+      nextCriticalObligation: {
+        name: 'Monthly Rent',
+        amount: '100000',
+        dueDate: day(13),
+      },
+      uncoveredObligations: [],
+      explanations: [
+        'The purchase uses more than half of the money you could spend while keeping your safety buffer, leaving little room for surprises.',
+      ],
+      assumptions: expect.objectContaining({
+        minimumIncomeConfidence: 'HIGH',
+        safetyBuffer: '0',
+      }),
+      snapshotId: expect.any(String),
+      calculatedAt: expect.any(String),
+    });
+  });
+
+  it('lists history and returns details for the owner only', async () => {
+    const { me } = await household();
+    const send = (amount: string) =>
+      as(me, http().post('/api/v1/affordability/assess'))
+        .send({ purchaseAmount: amount })
+        .expect(201);
+    const a = (await send('1000')).body.data;
+    const b = (await send('2000')).body.data;
+    const history = (
+      await as(me, http().get('/api/v1/affordability/history')).expect(200)
+    ).body.data;
+    expect(
+      history.map((h: { assessmentId: string }) => h.assessmentId),
+    ).toEqual([b.assessmentId, a.assessmentId]);
+    const one = await as(
+      me,
+      http().get(`/api/v1/affordability/${a.assessmentId}`),
+    ).expect(200);
+    expect(one.body.data).toEqual(a);
+    const other = await household();
+    await as(
+      other.me,
+      http().get(`/api/v1/affordability/${a.assessmentId}`),
+    ).expect(404);
+    expect(
+      (
+        await as(other.me, http().get('/api/v1/affordability/history')).expect(
+          200,
+        )
+      ).body.data,
+    ).toEqual([]);
+  });
+
+  it('validates the request', async () => {
+    const { me } = await household();
+    const send = (body: object) =>
+      as(me, http().post('/api/v1/affordability/assess')).send(body);
+    await send({}).expect(400);
+    await send({ purchaseAmount: '-5' }).expect(400);
+    const res = await send({
+      purchaseAmount: '100',
+      purchaseDate: day(40),
+    }).expect(400);
+    expect(res.body.error.details[0].field).toBe('purchaseDate');
+  });
+});
