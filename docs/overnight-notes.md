@@ -8,7 +8,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, and all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`).** Every task is committed on `main` and pushed, with all checks green at the last full run: 302 unit, 18 e2e and 551 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), and all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`).** Every task is committed on `main` and pushed, with all checks green at the last full run: 362 unit, 18 e2e and 573 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -26,7 +26,7 @@ Nothing is left on a branch.
 **☕ Where to start (10 minutes):**
 1. Skim the Decisions below. Most worth a look: debt accounting (debts that predate the books), CUSTOM frequency, the commitment anchor, and goals not linked to accounts.
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Try `GET /api/v1/financial-overview`; the Phase 4 decisions explain each figure (especially `availableFunds`). Next up: Phase 5.
+3. Try `GET /api/v1/financial-overview` and `POST /api/v1/cash-flow/forecast`. The Phase 4 and 5 decisions explain each figure. Most worth a yes or no: the shortfall default (below the safety buffer) and income counting only when HIGH confidence. Next up: Phase 6 (scenarios).
 
 **Phase 2 test coverage map (2.6.x):**
 
@@ -93,6 +93,39 @@ Nothing is left on a branch.
 | 4.3.3 Date-range filters | ✅ | b616a89 | + `/summary?period=` |
 | 4.3.4 Category breakdown | ✅ | 159f31b | `/breakdown` |
 | 4.3.5 Reconciliation tests | ✅ | 14e373d | independent SQL + hand-checked figures |
+| 5.1.1 Create the forecasting module | ✅ | 020f680 | |
+| 5.1.2 Define forecast input types | ✅ | 70bfdfb | |
+| 5.1.3 Define forecast output types | ✅ | 3ae629c | |
+| 5.1.4 Define forecast assumptions | ✅ | ecc0cdd | |
+| 5.1.5 Define forecast versioning | ✅ | aeb9d97 | |
+| 5.2.1 Implement financial snapshot creation | ✅ | 8124a37 | |
+| 5.2.2 Capture actual account balances in snapshots | ✅ | cd50686 | |
+| 5.2.3 Capture upcoming commitments in snapshots | ✅ | f4e1aa2 | |
+| 5.2.4 Capture expected income in snapshots | ✅ | 4dc80ca | |
+| 5.2.5 Capture savings and debt information in snapshots | ✅ | b85d1d8 | |
+| 5.2.6 Persist snapshot provenance | ✅ | ed07830 | |
+| 5.3.1 Implement forecast date range generation | ✅ | dcbfda0 | |
+| 5.3.2 Implement opening balance calculation | ✅ | 0647635 | |
+| 5.3.3 Implement scheduled income application | ✅ | 8f4cb3b | |
+| 5.3.4 Implement scheduled expense application | ✅ | 7cd583a | |
+| 5.3.5 Implement daily projected balance calculation | ✅ | cf0f410 | |
+| 5.3.6 Implement forecast minimum balance calculation | ✅ | 11bf72b | |
+| 5.3.7 Implement negative balance detection | ✅ | cb8370d | |
+| 5.3.8 Implement insufficient-funds detection | ✅ | eedd2c7 | |
+| 5.3.9 Implement forecast result persistence | ✅ | 0c0896e | |
+| 5.3.10 Implement forecast retrieval | ✅ | 462b84d | |
+| 5.4.1 Define expected income confidence levels | ✅ | 8f11003 | |
+| 5.4.2 Implement conservative income inclusion rules | ✅ | a3cbe82 | |
+| 5.4.3 Implement optional income exclusion | ✅ | 91bf5a9 | |
+| 5.4.4 Implement delayed income assumptions | ✅ | 9bb1178 | |
+| Phase 5.4 acceptance: distinguish confirmed funds from estimates | ✅ | 5420841 | |
+| 5.5.1 Define available discretionary funds | ✅ | 20e82ac | |
+| 5.5.2 Calculate funds remaining after known commitments | ✅ | 50ddfba | |
+| 5.5.3 Calculate daily spending allowance | ✅ | c9e66ae | |
+| 5.5.4 Calculate weekly spending allowance | ✅ | b02350f | |
+| 5.5.5 Implement insufficient-data handling (+ allowance API) | ✅ | d0ec1b4 | |
+| 5.6.1–5.6.4 Forecast generation service, endpoint, history, detail | ✅ (earlier) | 0c0896e, 462b84d | delivered with 5.3.9 / 5.3.10 |
+| 5.6.5 Add forecast integration tests | ✅ | f3f6fa1 | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -202,6 +235,42 @@ Nothing is left on a branch.
   - `/summary` uses calendar periods (this ISO week, month, quarter or year) against the previous one.
   - `/breakdown` defaults to EXPENSE for this month. Percentages are rounded to 2 dp and may not add to exactly 100; amounts stay exact.
   - Only GHS is supported today (`INVALID_CURRENCY` for others), so the multi-currency paths are covered by unit tests only.
+- **Forecasting (Phase 5)** is deterministic and AI-free: a pure engine (`forecasting/domain/forecast-engine.ts`) running on a stored, immutable snapshot.
+  - **Snapshot** = liquid account balances from the ledger, plus every event in the next 90 days (the longest horizon), so any forecast can be re-run from it:
+    - unpaid bill occurrences, overdue ones included (mandatory → `COMMITMENT`, optional → `EXPECTED_EXPENSE`)
+    - open expected income with its confidence
+    - owed debts with a due date, as `DEBT_REPAYMENT` of the outstanding amount.
+  - **Not captured:**
+    - money lent to others: counting on it would treat uncertain money as cash
+    - savings goals: they have no schedule, so a planned contribution is entered as a commitment.
+  - **Provenance:** `sourceVersion` is a SHA-256 fingerprint of exactly the captured data, so two snapshots of unchanged data match. Every row names its source record. DB triggers refuse updates; deletes are allowed so a user's data can be removed.
+  - **Engine:**
+    - Overdue items fall on day 1; anything after the horizon is out.
+    - Mandatory bills and debt repayments **always** count. `includePlannedExpenses=false` only drops optional ones, because hiding obligations would hide risk.
+    - Each forecast stores its assumptions (JSONB), engine version and a per-user version (row lock + unique index).
+    - **Reproducibility is tested:** re-running the engine on a stored snapshot and its assumptions gives the stored points.
+  - **Income is conservative by default:**
+    - Only income whose *effective* confidence is HIGH counts.
+    - Effective confidence: CONFIRMED counts as HIGH; DELAYED drops one level; overdue or past its date drops to LOW. So a late salary isn't counted until the user updates it.
+    - Users can lower the bar (`minimumIncomeConfidence`), leave out specific income (`excludeIncomeIds`), or assume lateness (`incomeDelayDays`).
+    - Every excluded event is kept with a reason, for explanations later.
+  - **Shortfall default = dipping below the safety buffer** (same as below zero when no buffer is set). I changed this from below-zero because spec §16.1's example flags a *positive* lowest balance (45000) as a risk. `riskDate` is null unless that happens.
+  - **Confirmed vs estimate:** each point has `estimatedInflow`, the part of the inflow that is only expected income. Responses label `startingBalance` ACTUAL and points PROJECTED.
+  - Weekly and monthly views roll the stored daily points up (flows summed, end-of-bucket balance). Only daily points are stored.
+  - **Allowance (§16.5):**
+    - discretionary funds = lowest projected balance − buffer (≥ 0)
+    - daily = that ÷ days until money next comes in (first counted income after today, else the horizon end)
+    - weekly = 7 days' worth, capped at all of it.
+    - This is slightly more cautious than architecture §10.6's example, which divides by days to the next bill, because the money must last until it's replenished. The §10.6 numbers are a test: GH₵1,500, rent GH₵1,000, buffer GH₵200, salary in 15 days → GH₵20/day.
+    - It's calculated in memory with the default assumptions over 30 days; a GET stores nothing.
+    - With no cash, bank or MoMo account it returns `INSUFFICIENT_DATA` and a null amount. When nothing is spare it returns `NO_DISCRETIONARY_FUNDS` with 0.
+  - Small schema additions:
+    - `forecasts.assumptions` (JSONB)
+    - `forecasts.risk_date`
+    - unique `(user_id, version)`
+    - `forecast_points.estimated_inflow` (CHECK ≤ projected inflow)
+    - snapshot immutability triggers.
+  - **Known gap:** `tsc` over the whole project (tests included) reports two old type errors in `commitments.api.int-spec.ts` and `conversations.int-spec.ts`. The build and Vitest are unaffected; not fixed, to stay in scope.
 
 ## Task log
 
