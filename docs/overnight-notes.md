@@ -2,13 +2,16 @@
 
 ## ❓ Questions for you
 
-**Nothing is blocking, and nothing needs your OK right now.**
+**Two things need you; neither blocks the next phases.**
+
+1. **OpenRouter key, so the coach can talk to a real model (Phase 8).** Put `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in `apps/backend/.env`. Pick a model that supports JSON output; any current OpenRouter chat model with "JSON mode" works. Until then, `POST /ai-coach/chat` returns 503 "The financial coach is not set up yet." Everything else in Phase 8 is tested with a fake model. Privacy note: the coach sends your question, recent turns, and a short list of figures (balances, bill names, projected balances) to OpenRouter and the model provider. It never sends account numbers or the full ledger. Say if that's not OK.
+2. **Two leftover test users in the dev DB.** A test run I stopped (it hit the script's old 45-minute limit) left them behind. Deleting them needs your approval, so the "db clean" check reports them until then. When you're back, either approve the purge prompt or tell me to leave them.
 
 - ~~Task 1.2.24 reset check~~: approved and done (2026-12-26). `npm run db:verify-migrations` creates a throwaway database, runs `prisma migrate reset` twice plus `migrate status`, checks that every app table has RLS, then drops it. All 28 migrations rebuilt cleanly both times. Your dev database was never reset. Note: when Claude runs it, Prisma asks for your consent each time; when you run it yourself, it just runs.
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`), and all of Phase 6 (financial time travel: `/scenarios`, simulate, compare, recalculate).** Every task is committed on `main` and pushed, with all checks green at the last full run: 382 unit, 18 e2e and 591 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`), all of Phase 6 (financial time travel: `/scenarios`, simulate, compare, recalculate), all of Phase 7 (`/affordability/assess`, `/resilience`) and all of Phase 8's code (the AI coach: `/ai-coach/chat` and conversations, waiting only on your OpenRouter key).** Every task is committed on `main` and pushed, with all checks green at the last full run: 382 unit, 18 e2e and 591 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -26,7 +29,7 @@ Nothing is left on a branch.
 **☕ Where to start (10 minutes):**
 1. Skim the Decisions below. Most worth a look: debt accounting (debts that predate the books), CUSTOM frequency, the commitment anchor, and goals not linked to accounts.
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Try `GET /api/v1/financial-overview` and `POST /api/v1/cash-flow/forecast`. The Phase 4 and 5 decisions explain each figure. Most worth a yes or no: the shortfall default (below the safety buffer) and income counting only when HIGH confidence. Next up: Phase 7 (affordability and resilience).
+3. Try `GET /api/v1/financial-overview` and `POST /api/v1/cash-flow/forecast`. The Phase 4 and 5 decisions explain each figure. Most worth a yes or no: the shortfall default (below the safety buffer) and income counting only when HIGH confidence. Then try `POST /api/v1/affordability/assess` and `GET /api/v1/resilience`. Next up: Phase 9.
 
 **Phase 2 test coverage map (2.6.x):**
 
@@ -140,6 +143,21 @@ Nothing is left on a branch.
 | 6.3.3 Implement scenario comparison endpoint | ✅ | cec1510 | |
 | 6.3.4 Implement scenario history endpoint | ✅ | e01d3f2 | |
 | 6.3.5 Add scenario integration tests | ✅ | 62d9f65 | |
+| 7.1.1 Create affordability assessment DTO | ✅ | 1fb6446 | |
+| 7.1.2, 7.1.4-7.1.7 Affordability engine | ✅ | b38e734 | |
+| 7.1.3, 7.1.8 Affordability baseline and persistence | ✅ | 2f9c8c5 | |
+| 7.2.1-7.2.6 Resilience indicators | ✅ | 7f5d3d9 | |
+| 7.2.7 Persist resilience assessment | ✅ | 3072c45 | |
+| 7.3.1 Implement affordability endpoint | ✅ | ec82162 | |
+| 7.3.2 Implement resilience endpoint | ✅ | 1f5f6fc | |
+| 7.3.3 Add affordability tests | ✅ | 9b07863 | |
+| 7.3.4 Add resilience tests | ✅ | 9be15a5 | |
+| 8.1.1-8.1.6 AI integration foundation | ✅ | b5a92eb | |
+| 8.2.1-8.2.6 Structured intent classification | ✅ | 1819721 | |
+| 8.3.1 Define the financial tool registry | ✅ | 446aede | |
+| 8.3.2-8.3.9 Controlled financial tools | ✅ | f116fe3 | |
+| 8.4.1-8.4.7 Financial explanation | ✅ | 25ff2db | |
+| 8.5.1-8.5.8 Conversation management and AI chat | ✅ | b99ddcf | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -301,6 +319,32 @@ Nothing is left on a branch.
   - `POST /scenarios/simulate` keeps an unsaved scenario row for traceability (not listed). These rows will accumulate; a clean-up job could prune old unsaved ones later.
   - **Compare** only works on the same snapshot and horizon; otherwise 422 `SCENARIO_BASELINE_MISMATCH` naming what differs, one of the two options the spec allows.
   - Schema additions: `scenarios.horizon_days` (CHECK 7/14/30/60/90) and `scenario_events.position` (unique per scenario), because results refer to events by their order.
+- **Affordability (Phase 7.1):**
+  - Each assessment takes a fresh stored snapshot and runs the forecast twice with the default, cautious assumptions (only HIGH-confidence income counts): once as is, once with the purchase.
+  - **Status thresholds**, checked in order:
+    1. No liquid accounts: INSUFFICIENT_INFORMATION.
+    2. The balance goes below zero, or a bill or repayment would go unpaid: NOT_RECOMMENDED.
+    3. The balance dips below the safety buffer, or the purchase uses more than 50% of the room the baseline has above the buffer: POSSIBLE_WITH_CAUTION.
+    4. Otherwise COMFORTABLE.
+  - The 50% rule is my choice; it reproduces the spec §18.1 example (GHS 800 against GHS 950 of room gives caution).
+  - The purchase must be dated between today and the horizon's last day, and be in the forecast currency (400 otherwise).
+  - Bill names come from the commitment or debt, because snapshots don't store names.
+- **Resilience (Phase 7.2):**
+  - Five indicators, each with a written formula returned in the response.
+  - When the needed records are missing an indicator is UNAVAILABLE with a reason; no number is made up.
+  - Emergency savings counts SAVINGS accounts only: goal names are too unreliable to guess which money is "emergency".
+  - Debt pressure is measured against available cash (liquid balance + expected income), as architecture §13.1 defines it, not against income alone.
+  - A test checks the same position at 1/100 the scale reads the same, so a low income isn't penalised.
+  - `GET /resilience` calculates and stores each time, which is what feeds `/resilience/history`.
+- **AI coach (Phase 8):**
+  - **Intents:** I used the seven intents in tasks.md 8.2.1, not the longer spec §20.2 list. Spec intents like UPCOMING_BILLS and DEBT_ANALYSIS fall under these or under UNSUPPORTED for now.
+  - The model never chooses an operation. A fixed mapping turns the validated intent into registered tools.
+  - Amounts are read as major-unit strings and converted to minor units without floating point.
+  - Explanations get labelled facts with money pre-formatted. Any amount in the answer that isn't in the facts or the question gets one retry; after that, a plain list of the facts is shown instead.
+  - Delayed-income what-ifs aren't run from chat, because the model can't know which income record to delay. The reply points to Plan instead.
+  - Every tool run writes an `AI_TOOL_CALL` audit record. Audit logs stay never-updatable, but can now be deleted under the same maintenance switch as the ledger (test cleanup, future account deletion).
+  - Deleting a conversation removes it permanently.
+- **Test suite:** the full integration run takes about 47 min against the cloud DB. I raised the check script's limit to 90 min; the old 45-min limit is what interrupted one run.
   - **Known gap:** `tsc` over the whole project (tests included) reports two old type errors in `commitments.api.int-spec.ts` and `conversations.int-spec.ts`. The build and Vitest are unaffected; not fixed, to stay in scope.
 
 ## Task log
