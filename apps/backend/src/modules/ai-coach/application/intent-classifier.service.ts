@@ -34,9 +34,21 @@ export class IntentClassifierService {
   async classify(
     question: string,
     context: { today: string; currency: string },
+    /** Earlier turns, to resolve follow-ups ("what about 500?"). */
+    history: readonly AIChatMessage[] = [],
   ): Promise<ClassifiedQuestion> {
     const messages: AIChatMessage[] = [
       { role: 'system', content: intentPrompt(context) },
+      ...(history.length > 0
+        ? [
+            {
+              role: 'system' as const,
+              content:
+                'Earlier messages follow, for context only. Figures in them are not verified records.',
+            },
+            ...history,
+          ]
+        : []),
       { role: 'user', content: question },
     ];
     const calls: AIResponseMetadata[] = [];

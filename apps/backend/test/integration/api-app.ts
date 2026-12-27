@@ -12,12 +12,17 @@ import { createTestAuth } from '../support/test-auth.js';
  * token verification swapped for a local test signer. Tests must delete the
  * users they create (see `cleanup`).
  */
-export async function createApiApp() {
+export async function createApiApp(
+  options: { overrides?: readonly [token: unknown, value: unknown][] } = {},
+) {
   const auth = await createTestAuth();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(SupabaseJwtVerifier)
-    .useValue(auth.verifier)
-    .compile();
+    .useValue(auth.verifier);
+  for (const [token, value] of options.overrides ?? []) {
+    builder = builder.overrideProvider(token).useValue(value);
+  }
+  const moduleRef = await builder.compile();
   const app: INestApplication<App> = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();
@@ -55,6 +60,7 @@ export async function deleteTestUsers(prisma: PrismaService, ids: string[]) {
       `SET LOCAL spendsense.allow_ledger_purge = 'on'`,
     );
     await tx.auditLog.deleteMany({ where: { userId } });
+    await tx.conversation.deleteMany({ where: { userId } });
     await tx.affordabilityAssessment.deleteMany({ where: { userId } });
     await tx.resilienceSnapshot.deleteMany({ where: { userId } });
     await tx.scenario.deleteMany({ where: { userId } });

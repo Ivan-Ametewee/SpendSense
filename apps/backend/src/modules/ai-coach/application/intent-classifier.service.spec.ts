@@ -72,3 +72,28 @@ describe('controlled retry (8.2.4)', () => {
     expect(complete).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('conversation context (8.5)', () => {
+  it('includes earlier turns, marked as unverified, before the question', async () => {
+    const { model, requests } = fakeModel(
+      '{"intent":"AFFORDABILITY_CHECK","entities":{"amount":"500"}}',
+    );
+    await new IntentClassifierService(model).classify(
+      'What about 500?',
+      context,
+      [
+        { role: 'user', content: 'Can I buy an GH₵800 phone?' },
+        { role: 'assistant', content: 'Possible with caution.' },
+      ],
+    );
+    const m = requests[0].messages;
+    expect(m.map((x) => x.role)).toEqual([
+      'system',
+      'system',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    expect(m[1].content).toContain('not verified records');
+  });
+});
