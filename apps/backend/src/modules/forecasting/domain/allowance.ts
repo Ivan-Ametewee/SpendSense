@@ -45,3 +45,49 @@ export function fundsAfterCommitments(
     remaining: result.lowestProjectedBalance,
   };
 }
+
+const DAY_MS = 86_400_000;
+
+export interface Allowance {
+  /** Suggested spending per period, minor units (rounded down). */
+  recommendedAmount: bigint;
+  /** All the discretionary funds the allowance spreads out. */
+  discretionaryFunds: bigint;
+  /** Days the funds must last: until money next comes in. */
+  days: number;
+  /** When money next comes in (or the forecast ends): recalculate then. */
+  nextCriticalDate: Date;
+}
+
+/**
+ * The day money next arrives: the first day after today with counted
+ * income, or the day after the forecast's last day when none is due.
+ */
+export function nextCriticalDate(points: ForecastResult['points']): Date {
+  const income = points.slice(1).find((p) => p.projectedInflow > 0n);
+  if (income) return income.date;
+  return new Date(points[points.length - 1].date.getTime() + DAY_MS);
+}
+
+/**
+ * Daily spending allowance (Task 5.5.3, architecture §10.6): discretionary
+ * funds spread evenly over the days until money next comes in, so every
+ * known obligation and the safety buffer are already provided for.
+ */
+export function dailyAllowance(
+  result: Pick<ForecastResult, 'lowestProjectedBalance' | 'points'>,
+  safetyBuffer: bigint,
+): Allowance {
+  const funds = discretionaryFunds(result, safetyBuffer);
+  const next = nextCriticalDate(result.points);
+  const days = Math.max(
+    1,
+    Math.round((next.getTime() - result.points[0].date.getTime()) / DAY_MS),
+  );
+  return {
+    recommendedAmount: funds / BigInt(days),
+    discretionaryFunds: funds,
+    days,
+    nextCriticalDate: next,
+  };
+}

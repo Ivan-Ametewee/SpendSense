@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { discretionaryFunds, fundsAfterCommitments } from './allowance.js';
+import {
+  dailyAllowance,
+  discretionaryFunds,
+  fundsAfterCommitments,
+} from './allowance.js';
 
 describe('discretionaryFunds (5.5.1)', () => {
   it('is the lowest projected balance above the safety buffer', () => {
@@ -44,5 +48,55 @@ describe('fundsAfterCommitments (5.5.2)', () => {
       countedIncome: 200_000n,
       remaining: 30_000n,
     });
+  });
+});
+
+const DAY = 86_400_000;
+const start = Date.UTC(2026, 11, 10); // 10 December
+/** Balances per day from 10 Dec, with an inflow marker where income lands. */
+const series = (balances: bigint[], incomeDays: number[] = []) => ({
+  lowestProjectedBalance: balances.reduce((a, b) => (b < a ? b : a)),
+  points: balances.map((b, i) => ({
+    date: new Date(start + i * DAY),
+    projectedInflow: incomeDays.includes(i) ? 1n : 0n,
+    estimatedInflow: 0n,
+    projectedOutflow: 0n,
+    projectedBalance: b,
+    events: [],
+  })),
+});
+
+describe('dailyAllowance (5.5.3)', () => {
+  it('architecture §10.6 example: GH₵1,500, rent GH₵1,000, buffer GH₵200, salary on the 25th', () => {
+    // 150000 until rent on the 20th, then 50000 until salary on the 25th.
+    const balances = Array.from({ length: 30 }, (_, i) =>
+      i < 10 ? 150_000n : i < 15 ? 50_000n : 200_000n,
+    );
+    const a = dailyAllowance(series(balances, [15]), 20_000n);
+    expect(a).toEqual({
+      recommendedAmount: 2_000n, // GH₵300 over the 15 days to the 25th
+      discretionaryFunds: 30_000n,
+      days: 15,
+      nextCriticalDate: new Date(start + 15 * DAY),
+    });
+  });
+
+  it('without income in the forecast, spreads funds over the whole horizon', () => {
+    const a = dailyAllowance(series(Array(7).fill(70_000n)), 0n);
+    expect([a.days, a.recommendedAmount]).toEqual([7, 10_000n]);
+    expect(a.nextCriticalDate).toEqual(new Date(start + 7 * DAY));
+  });
+
+  it('income arriving today does not end the period', () => {
+    expect(dailyAllowance(series(Array(7).fill(7n), [0]), 0n).days).toBe(7);
+  });
+
+  it('is zero when there is nothing to spare, and rounds down', () => {
+    expect(dailyAllowance(series([10n, -5n, 10n]), 0n).recommendedAmount).toBe(
+      0n,
+    );
+    expect(dailyAllowance(series([10n, 10n, 10n]), 0n).recommendedAmount).toBe(
+      3n,
+    );
   });
 });
