@@ -218,27 +218,28 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  preference         UserPreference?
-  accounts           Account[]
-  ledgerAccounts     LedgerAccount[]
-  journalEntries     JournalEntry[]
-  transactions       Transaction[]
-  categories         TransactionCategory[]
-  incomeSources      IncomeSource[]
-  expectedIncome     ExpectedIncome[]
-  commitments        FinancialCommitment[]
-  scheduledEvents    ScheduledEvent[]
-  savingsGoals       SavingsGoal[]
-  debts              Debt[]
-  scenarios          Scenario[]
-  snapshots          FinancialSnapshot[]
-  forecasts          Forecast[]
-  affordability      AffordabilityAssessment[]
-  resilience         ResilienceSnapshot[]
-  conversations      Conversation[]
-  notifications      Notification[]
-  auditLogs          AuditLog[]
-  idempotencyRecords IdempotencyRecord[]
+  preference             UserPreference?
+  accounts               Account[]
+  ledgerAccounts         LedgerAccount[]
+  journalEntries         JournalEntry[]
+  transactions           Transaction[]
+  categories             TransactionCategory[]
+  incomeSources          IncomeSource[]
+  expectedIncome         ExpectedIncome[]
+  commitments            FinancialCommitment[]
+  scheduledEvents        ScheduledEvent[]
+  savingsGoals           SavingsGoal[]
+  debts                  Debt[]
+  scenarios              Scenario[]
+  snapshots              FinancialSnapshot[]
+  forecasts              Forecast[]
+  affordability          AffordabilityAssessment[]
+  resilience             ResilienceSnapshot[]
+  notificationPreference NotificationPreference?
+  conversations          Conversation[]
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+  idempotencyRecords     IdempotencyRecord[]
 
   @@map("users")
 }
@@ -1108,6 +1109,29 @@ model Notification {
 
   @@index([userId, status, createdAt])
   @@map("notifications")
+}
+
+/// Which notifications the user wants and when (spec §21.6). No row means
+/// the defaults (everything on, no quiet hours).
+model NotificationPreference {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @map("user_id") @db.Uuid
+
+  billsEnabled      Boolean @default(true) @map("bills_enabled")
+  shortfallEnabled  Boolean @default(true) @map("shortfall_enabled")
+  incomeEnabled     Boolean @default(true) @map("income_enabled")
+  savingsEnabled    Boolean @default(true) @map("savings_enabled")
+  quietHoursEnabled Boolean @default(false) @map("quiet_hours_enabled")
+  /// "HH:MM" in the user's timezone.
+  quietHoursStart   String  @default("22:00") @map("quiet_hours_start") @db.VarChar(5)
+  quietHoursEnd     String  @default("07:00") @map("quiet_hours_end") @db.VarChar(5)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
 }
 
 // ---------------------------------------------------------------------------

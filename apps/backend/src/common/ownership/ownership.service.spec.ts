@@ -55,6 +55,7 @@ describe('OwnershipService', () => {
     const internal = [
       'User',
       'UserPreference',
+      'NotificationPreference',
       'AuditLog',
       'IdempotencyRecord',
     ];

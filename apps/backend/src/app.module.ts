@@ -19,6 +19,7 @@ import { ScenariosModule } from './modules/scenarios/scenarios.module.js';
 import { AffordabilityModule } from './modules/affordability/affordability.module.js';
 import { ResilienceModule } from './modules/resilience/resilience.module.js';
 import { AiCoachModule } from './modules/ai-coach/ai-coach.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { PreferencesModule } from './modules/preferences/preferences.module.js';
@@ -57,6 +58,7 @@ import { UsersModule } from './modules/users/users.module.js';
     AffordabilityModule,
     ResilienceModule,
     AiCoachModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}
