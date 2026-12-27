@@ -14,3 +14,24 @@ final categoriesProvider = FutureProvider.autoDispose<List<Category>>((ref) {
   ref.watch(currentUserIdProvider);
   return ref.watch(categoryRepositoryProvider).list();
 });
+
+/// Task 11.3.5: creating a category refreshes every picker.
+class CategoryActions {
+  CategoryActions(this._ref);
+
+  final Ref _ref;
+
+  Future<Category> create({
+    required String name,
+    required CategoryKind kind,
+    String? iconName,
+  }) async {
+    final c = await _ref
+        .read(categoryRepositoryProvider)
+        .create(name: name, kind: kind, iconName: iconName);
+    _ref.invalidate(categoriesProvider);
+    return c;
+  }
+}
+
+final categoryActionsProvider = Provider<CategoryActions>(CategoryActions.new);

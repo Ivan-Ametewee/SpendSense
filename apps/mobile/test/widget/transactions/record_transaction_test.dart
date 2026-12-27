@@ -14,6 +14,7 @@ import '../../helpers/test_app.dart';
 Future<FakeTransactionRepository> _openRecord(
   WidgetTester tester, {
   FakeAccountRepository? accounts,
+  FakeCategoryRepository? categories,
   double textScale = 1,
 }) async {
   final repo = FakeTransactionRepository([]);
@@ -23,7 +24,9 @@ Future<FakeTransactionRepository> _openRecord(
       textScale: textScale,
       overrides: [
         transactionRepositoryProvider.overrideWithValue(repo),
-        categoryRepositoryProvider.overrideWithValue(FakeCategoryRepository()),
+        categoryRepositoryProvider.overrideWithValue(
+          categories ?? FakeCategoryRepository(),
+        ),
         accountRepositoryProvider.overrideWithValue(
           accounts ??
               FakeAccountRepository([
@@ -48,15 +51,13 @@ Finder _field(String label) => find.descendant(
 );
 
 Future<void> _tap(WidgetTester tester, Finder f) async {
-  if (f.evaluate().isEmpty) {
+  if (f.hitTestable().evaluate().isEmpty) {
     await tester.scrollUntilVisible(
-      f,
-      200,
+      f.hitTestable(),
+      100,
       scrollable: find.byType(Scrollable).first,
     );
   }
-  await tester.ensureVisible(f);
-  await tester.pumpAndSettle();
   await tester.tap(f);
   await tester.pumpAndSettle();
 }
@@ -165,5 +166,46 @@ void main() {
   testWidgets('survives 2x text', (tester) async {
     await _openRecord(tester, textScale: 2);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('creates a category and selects it (11.3.4, 11.3.5)', (
+    tester,
+  ) async {
+    final categories = FakeCategoryRepository();
+    final repo = await _openRecord(tester, categories: categories);
+    await tester.enterText(_field('Amount'), '40');
+    await _tap(tester, find.text('New category'));
+    expect(find.text('New category'), findsWidgets);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Add category'));
+    expect(find.text('Enter a name.'), findsOneWidget);
+    await tester.enterText(_field('Name'), ' Pets ');
+    await tester.tap(find.byTooltip('pets'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Add category'));
+    expect(categories.calls, ['create Pets EXPENSE pets']);
+    // Back on the form, with the new category chosen.
+    final chip = tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Pets'),
+    );
+    expect(chip.selected, isTrue);
+    expect(find.widgetWithText(TextFormField, '40'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Record expense'));
+    expect(repo.writes.single, startsWith('create EXPENSE 4000 a1 c4 key='));
+  });
+
+  testWidgets('a money-in category switches a new entry to income', (
+    tester,
+  ) async {
+    await _openRecord(tester);
+    await _tap(tester, find.text('New category'));
+    await tester.enterText(_field('Name'), 'Tips');
+    await tester.tap(find.text('Money in'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Add category'));
+    expect(find.text('Record income'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Tips'))
+          .selected,
+      isTrue,
+    );
   });
 }

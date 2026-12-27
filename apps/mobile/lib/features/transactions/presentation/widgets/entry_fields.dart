@@ -64,12 +64,16 @@ class CategoryChips extends StatelessWidget {
     required this.categories,
     required this.selectedId,
     required this.onChanged,
+    this.onCreate,
     this.enabled = true,
   });
 
   final List<Category> categories;
   final String? selectedId;
   final ValueChanged<String?> onChanged;
+
+  /// Offers a "New category" chip (11.3.4) when set.
+  final VoidCallback? onCreate;
   final bool enabled;
 
   @override
@@ -94,6 +98,12 @@ class CategoryChips extends StatelessWidget {
                 onSelected: enabled
                     ? (on) => onChanged(on ? c.id : null)
                     : null,
+              ),
+            if (onCreate != null)
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 18),
+                label: const Text('New category'),
+                onPressed: enabled ? onCreate : null,
               ),
           ],
         ),

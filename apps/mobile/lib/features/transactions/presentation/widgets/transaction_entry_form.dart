@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/errors/app_failure.dart';
@@ -167,6 +168,22 @@ class _EntryFormState extends ConsumerState<TransactionEntryForm> {
     }
   }
 
+  Future<void> _newCategory() async {
+    final c = await context.push<Category>(
+      RoutePaths.newCategory(income: _kind == EntryKind.income),
+    );
+    if (c == null || !mounted) return;
+    final kind = c.kind == CategoryKind.income
+        ? EntryKind.income
+        : EntryKind.expense;
+    // A correction keeps its kind; a new entry follows the category.
+    if (kind != _kind) {
+      if (_old != null) return;
+      _setKind(kind);
+    }
+    setState(() => _categoryId = c.id);
+  }
+
   String get _submitLabel => _old != null
       ? 'Save correction'
       : switch (_kind) {
@@ -283,13 +300,14 @@ class _EntryFormState extends ConsumerState<TransactionEntryForm> {
                     validator: Validators.maxLength(200),
                   ),
                 ],
-                if (!transfer && categories.isNotEmpty) ...[
+                if (!transfer) ...[
                   const SizedBox(height: AppSpacing.lg),
                   CategoryChips(
                     categories: categories,
                     selectedId: _categoryId,
                     enabled: !_busy,
                     onChanged: (id) => setState(() => _categoryId = id),
+                    onCreate: _newCategory,
                   ),
                 ],
               ],

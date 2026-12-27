@@ -9,6 +9,8 @@ import '../../features/authentication/presentation/pages/register_page.dart';
 import '../../features/authentication/presentation/pages/sign_in_page.dart';
 import '../../features/authentication/presentation/pages/welcome_page.dart';
 import '../../features/dashboard/presentation/pages/home_page.dart';
+import '../../features/categories/domain/category.dart';
+import '../../features/categories/presentation/pages/new_category_page.dart';
 import '../../features/onboarding/presentation/pages/account_setup_page.dart';
 import '../../features/onboarding/presentation/pages/currency_page.dart';
 import '../../features/onboarding/presentation/pages/onboarding_intro_page.dart';
@@ -64,6 +66,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         (k) => k.name == state.uri.queryParameters['kind'],
                         orElse: () => EntryKind.expense,
                       ),
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'categories/new',
+                    builder: (context, state) => NewCategoryPage(
+                      kind: state.uri.queryParameters['kind'] == 'income'
+                          ? CategoryKind.income
+                          : CategoryKind.expense,
                     ),
                   ),
                   GoRoute(
