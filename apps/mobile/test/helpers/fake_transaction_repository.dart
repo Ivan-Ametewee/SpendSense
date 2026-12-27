@@ -41,6 +41,9 @@ class FakeTransactionRepository implements TransactionRepository {
   final int pageSize;
   AppFailure? failure;
   final calls = <String>[];
+
+  /// [calls] without the list reads.
+  List<String> get writes => calls.where((c) => !c.startsWith('list')).toList();
   final filters = <TransactionFilter>[];
 
   void _fail() {

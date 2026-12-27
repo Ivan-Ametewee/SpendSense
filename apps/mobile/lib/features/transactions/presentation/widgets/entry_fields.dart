@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+
+import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/formatting/date_formatter.dart';
+import '../../../accounts/domain/account.dart';
+import '../../../categories/domain/category.dart';
+
+/// A labelled account picker.
+class AccountPicker extends StatelessWidget {
+  const AccountPicker({
+    super.key,
+    required this.label,
+    required this.accounts,
+    required this.value,
+    required this.onChanged,
+    this.validator,
+    this.enabled = true,
+  });
+
+  final String label;
+  final List<Account> accounts;
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final FormFieldValidator<String>? validator;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: AppSpacing.sm),
+        DropdownButtonFormField<String>(
+          initialValue: value,
+          isExpanded: true,
+          validator: validator,
+          onChanged: enabled ? onChanged : null,
+          items: [
+            for (final a in accounts)
+              DropdownMenuItem(
+                value: a.id,
+                child: Row(
+                  children: [
+                    Icon(a.type.icon, size: 20),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(a.name, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Optional category choice as chips; tap the chosen one again to clear.
+class CategoryChips extends StatelessWidget {
+  const CategoryChips({
+    super.key,
+    required this.categories,
+    required this.selectedId,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final List<Category> categories;
+  final String? selectedId;
+  final ValueChanged<String?> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Category (optional)',
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final c in categories)
+              ChoiceChip(
+                avatar: Icon(c.icon, size: 18),
+                label: Text(c.name),
+                selected: c.id == selectedId,
+                onSelected: enabled
+                    ? (on) => onChanged(on ? c.id : null)
+                    : null,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// "Today" or the chosen day, with a date picker (no future dates).
+class DateField extends StatelessWidget {
+  const DateField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final DateTime value;
+  final ValueChanged<DateTime> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final label = DateFormatter.sameDay(value, now)
+        ? 'Today'
+        : DateFormatter.date(value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Date', style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft),
+          onPressed: !enabled
+              ? null
+              : () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: value,
+                    firstDate: DateTime(now.year - 5),
+                    lastDate: now,
+                  );
+                  if (picked != null) onChanged(atTimeOfDay(picked, now));
+                },
+          icon: const Icon(Icons.calendar_today_outlined),
+          label: Text(label),
+        ),
+      ],
+    );
+  }
+
+  /// The picked day at the current time if it's today, else midday.
+  static DateTime atTimeOfDay(DateTime day, DateTime now) =>
+      DateFormatter.sameDay(day, now)
+      ? now
+      : DateTime(day.year, day.month, day.day, 12);
+}

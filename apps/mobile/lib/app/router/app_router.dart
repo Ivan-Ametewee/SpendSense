@@ -15,6 +15,7 @@ import '../../features/onboarding/presentation/pages/onboarding_intro_page.dart'
 import '../../features/onboarding/presentation/pages/opening_balance_page.dart';
 import '../../features/onboarding/presentation/pages/timezone_page.dart';
 import '../../features/settings/presentation/pages/more_page.dart';
+import '../../features/transactions/presentation/pages/record_transaction_page.dart';
 import '../../features/transactions/presentation/pages/transaction_details_page.dart';
 import '../../features/transactions/presentation/pages/transactions_page.dart';
 import '../session/session_providers.dart';
@@ -56,6 +57,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: RoutePaths.transactions,
                 builder: (context, state) => const TransactionsPage(),
                 routes: [
+                  GoRoute(
+                    path: 'new',
+                    builder: (context, state) => RecordTransactionPage(
+                      kind: EntryKind.values.firstWhere(
+                        (k) => k.name == state.uri.queryParameters['kind'],
+                        orElse: () => EntryKind.expense,
+                      ),
+                    ),
+                  ),
                   GoRoute(
                     path: ':id',
                     builder: (context, state) => TransactionDetailsPage(

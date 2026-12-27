@@ -23,6 +23,11 @@ class TransactionsPage extends ConsumerWidget {
     final list = ref.watch(transactionsProvider(_filter));
     return Scaffold(
       appBar: AppBar(title: const Text('Transactions')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push(RoutePaths.recordTransaction),
+        icon: const Icon(Icons.add),
+        label: const Text('Record'),
+      ),
       body: AsyncStateView<TransactionList>(
         value: list,
         onRetry: () => ref.invalidate(transactionsProvider(_filter)),
