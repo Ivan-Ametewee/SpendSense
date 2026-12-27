@@ -8,7 +8,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`), and all of Phase 6 (financial time travel: `/scenarios`, simulate, compare, recalculate).** Every task is committed on `main` and pushed, with all checks green at the last full run: 362 unit, 18 e2e and 573 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`), and all of Phase 6 (financial time travel: `/scenarios`, simulate, compare, recalculate).** Every task is committed on `main` and pushed, with all checks green at the last full run: 382 unit, 18 e2e and 591 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
