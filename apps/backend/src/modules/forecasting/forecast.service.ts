@@ -112,6 +112,7 @@ export class ForecastService {
               pointDate: p.date,
               projectedBalance: p.projectedBalance,
               projectedInflow: p.projectedInflow,
+              estimatedInflow: p.estimatedInflow,
               projectedOutflow: p.projectedOutflow,
             })),
           },

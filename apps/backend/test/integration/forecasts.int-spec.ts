@@ -196,7 +196,16 @@ describe('Forecast endpoints (Task 5.3.10)', () => {
       date: day(3),
       projectedBalance: '150000',
       projectedInflow: '0',
+      estimatedInflow: '0',
       projectedOutflow: '100000',
+    });
+    expect(data.basis).toEqual({
+      startingBalance: 'ACTUAL',
+      points: 'PROJECTED',
+    });
+    expect(data.points[10]).toMatchObject({
+      projectedInflow: '150000',
+      estimatedInflow: '150000',
     });
   });
 

@@ -6,6 +6,7 @@ const DAY = 86_400_000;
 const daily = Array.from({ length: 14 }, (_, i) => ({
   date: new Date(Date.UTC(2026, 11, 30) + i * DAY),
   projectedInflow: i === 6 ? 100n : 0n,
+  estimatedInflow: i === 6 ? 100n : 0n,
   projectedOutflow: 10n,
   projectedBalance: 1000n - 10n * BigInt(i + 1) + (i >= 6 ? 100n : 0n),
 }));

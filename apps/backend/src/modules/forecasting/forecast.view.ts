@@ -46,6 +46,7 @@ export function toForecastView(
       pointDate: Date;
       projectedBalance: bigint;
       projectedInflow: bigint;
+      estimatedInflow: bigint;
       projectedOutflow: bigint;
     }[];
   },
@@ -55,6 +56,7 @@ export function toForecastView(
     f.points.map((p) => ({
       date: p.pointDate,
       projectedInflow: p.projectedInflow,
+      estimatedInflow: p.estimatedInflow,
       projectedOutflow: p.projectedOutflow,
       projectedBalance: p.projectedBalance,
     })),
@@ -63,10 +65,14 @@ export function toForecastView(
   return {
     ...toForecastSummaryView(f),
     granularity,
+    /** startingBalance is recorded fact; points are projections. */
+    basis: { startingBalance: 'ACTUAL', points: 'PROJECTED' } as const,
     points: points.map((p) => ({
       date: formatDateOnly(p.date),
       projectedBalance: p.projectedBalance.toString(),
       projectedInflow: p.projectedInflow.toString(),
+      /** Of projectedInflow, expected (not confirmed) income: an estimate. */
+      estimatedInflow: p.estimatedInflow.toString(),
       projectedOutflow: p.projectedOutflow.toString(),
     })),
   };

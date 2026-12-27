@@ -240,15 +240,20 @@ export function projectBalances(
   return forecastDays(input.startDate, input.horizonDays).map((date) => {
     const applied = byDay.get(date.getTime()) ?? [];
     let inflow = 0n;
+    let estimated = 0n;
     let outflow = 0n;
     for (const e of applied) {
-      if (e.direction === 'INFLOW') inflow += e.amount;
-      else outflow += e.amount;
+      if (e.direction === 'OUTFLOW') outflow += e.amount;
+      else {
+        inflow += e.amount;
+        if (e.type === 'EXPECTED_INCOME') estimated += e.amount;
+      }
     }
     balance += inflow - outflow;
     return {
       date,
       projectedInflow: inflow,
+      estimatedInflow: estimated,
       projectedOutflow: outflow,
       projectedBalance: balance,
       events: applied,

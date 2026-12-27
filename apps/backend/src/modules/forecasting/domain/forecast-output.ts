@@ -4,6 +4,8 @@ import type { ForecastEvent } from './forecast-input.js';
 export interface ForecastPointResult {
   date: Date;
   projectedInflow: bigint;
+  /** Part of projectedInflow that is expected, not confirmed, income. */
+  estimatedInflow: bigint;
   projectedOutflow: bigint;
   projectedBalance: bigint;
   /** The events applied on this day, so every amount can be traced. */

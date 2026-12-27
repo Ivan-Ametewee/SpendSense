@@ -4,6 +4,7 @@ import type { ForecastGranularity } from './forecast-input.js';
 export interface StoredPoint {
   date: Date;
   projectedInflow: bigint;
+  estimatedInflow: bigint;
   projectedOutflow: bigint;
   projectedBalance: bigint;
 }
@@ -30,6 +31,7 @@ export function pointsAt(
     return {
       date: b.from,
       projectedInflow: inside.reduce((n, p) => n + p.projectedInflow, 0n),
+      estimatedInflow: inside.reduce((n, p) => n + p.estimatedInflow, 0n),
       projectedOutflow: inside.reduce((n, p) => n + p.projectedOutflow, 0n),
       projectedBalance: inside[inside.length - 1].projectedBalance,
     };

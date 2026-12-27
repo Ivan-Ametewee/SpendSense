@@ -943,6 +943,8 @@ model ForecastPoint {
 
   projectedBalance BigInt @map("projected_balance")
   projectedInflow  BigInt @default(0) @map("projected_inflow")
+  /// Part of projectedInflow that is expected (not confirmed) income.
+  estimatedInflow  BigInt @default(0) @map("estimated_inflow")
   projectedOutflow BigInt @default(0) @map("projected_outflow")
 
   confidence ConfidenceLevel?

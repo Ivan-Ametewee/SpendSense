@@ -269,6 +269,23 @@ describe('projectBalances (5.3.5)', () => {
       [0n, 0n, 250_000n],
     ]);
     expect(points[1].events).toHaveLength(2);
+    expect(points[3].estimatedInflow).toBe(150_000n); // expected, not confirmed
+  });
+
+  it('confirmed income is not an estimate', () => {
+    const points = projectBalances(inputWith([]), [
+      ev({
+        type: 'CONFIRMED_INCOME',
+        status: 'CONFIRMED',
+        amount: 7n,
+        date: D('2027-01-01'),
+      }),
+      ev({ amount: 5n, date: D('2027-01-01') }),
+    ]);
+    expect([points[0].projectedInflow, points[0].estimatedInflow]).toEqual([
+      12n,
+      5n,
+    ]);
   });
 
   it('with no events, every day keeps the opening balance', () => {
@@ -286,6 +303,7 @@ const pointsOf = (...balances: bigint[]) =>
   balances.map((b, i) => ({
     date: new Date(D('2027-01-01').getTime() + i * 86_400_000),
     projectedInflow: 0n,
+    estimatedInflow: 0n,
     projectedOutflow: 0n,
     projectedBalance: b,
     events: [],
