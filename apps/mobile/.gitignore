@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local run configuration (Supabase keys)
+/config/*.json
+!/config/*.example.json
