@@ -20,6 +20,7 @@ abstract final class RoutePaths {
       '/transactions/categories/new${income ? '?kind=income' : ''}';
   static String transaction(String id) => '/transactions/$id';
   static String correctTransaction(String id) => '/transactions/$id/correct';
+  static const plan = '/plan';
   static const more = '/more';
   static const expectedIncome = '/more/income';
   static const newExpectedIncome = '/more/income/new';

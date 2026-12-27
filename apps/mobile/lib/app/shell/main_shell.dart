@@ -27,6 +27,7 @@ class MainShell extends StatelessWidget {
             selectedIcon: Icon(Icons.receipt_long),
             label: 'Transactions',
           ),
+          NavigationDestination(icon: Icon(Icons.query_stats), label: 'Plan'),
           NavigationDestination(
             icon: Icon(Icons.menu),
             selectedIcon: Icon(Icons.menu_open),

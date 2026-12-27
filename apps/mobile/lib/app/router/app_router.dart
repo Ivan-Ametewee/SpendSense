@@ -15,6 +15,7 @@ import '../../features/commitments/presentation/pages/bills_page.dart';
 import '../../features/commitments/presentation/pages/new_commitment_page.dart';
 import '../../features/debts/presentation/pages/debts_page.dart';
 import '../../features/debts/presentation/pages/new_debt_page.dart';
+import '../../features/forecasting/presentation/pages/forecast_page.dart';
 import '../../features/income/presentation/pages/expected_income_page.dart';
 import '../../features/income/presentation/pages/new_expected_income_page.dart';
 import '../../features/onboarding/presentation/pages/account_setup_page.dart';
@@ -99,6 +100,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     ],
                   ),
                 ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.plan,
+                builder: (context, state) => const ForecastPage(),
               ),
             ],
           ),
