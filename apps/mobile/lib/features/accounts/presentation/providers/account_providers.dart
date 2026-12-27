@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/enums/account_type.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
+import '../../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../../data/account_repository.dart';
 import '../../domain/account.dart';
 
@@ -45,7 +46,9 @@ class AccountActions {
       currency: currency,
       openingBalanceMinor: openingBalanceMinor,
     );
-    _ref.invalidate(accountsProvider);
+    _ref
+      ..invalidate(accountsProvider)
+      ..invalidate(overviewProvider);
     return account;
   }
 
@@ -53,6 +56,7 @@ class AccountActions {
     final account = await _repo.update(id, name: name, isActive: isActive);
     _ref
       ..invalidate(accountsProvider)
+      ..invalidate(overviewProvider)
       ..invalidate(accountProvider(id));
     return account;
   }

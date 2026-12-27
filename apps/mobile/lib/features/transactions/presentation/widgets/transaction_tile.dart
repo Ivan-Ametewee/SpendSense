@@ -32,6 +32,13 @@ extension TransactionDisplay on Transaction {
   };
 }
 
+/// The account a row names: its account, or a transfer's "From → To".
+String accountLabel(Transaction t, Map<String, String> names) {
+  final from = names[t.accountId] ?? 'Account';
+  final to = t.destinationAccountId;
+  return to == null ? from : '$from → ${names[to] ?? 'Account'}';
+}
+
 /// One transaction row: kind icon, title, account, signed amount.
 class TransactionTile extends StatelessWidget {
   const TransactionTile({

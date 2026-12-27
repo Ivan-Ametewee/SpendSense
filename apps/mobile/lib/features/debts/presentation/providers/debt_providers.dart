@@ -4,6 +4,7 @@ import '../../../../core/network/network_providers.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../../transactions/presentation/providers/transaction_providers.dart';
+import '../../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../../data/debt_repository.dart';
 import '../../domain/debt.dart';
 
@@ -30,6 +31,7 @@ class DebtActions {
       _ref
         ..invalidate(transactionsProvider)
         ..invalidate(accountsProvider)
+        ..invalidate(overviewProvider)
         ..invalidate(accountProvider);
     }
   }

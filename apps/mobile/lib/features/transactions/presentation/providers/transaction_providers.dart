@@ -5,6 +5,7 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
+import '../../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../../data/transaction_repository.dart';
 import '../../domain/transaction.dart';
 import '../../domain/transaction_filter.dart';
@@ -120,6 +121,7 @@ class TransactionActions {
     _ref
       ..invalidate(transactionsProvider)
       ..invalidate(accountsProvider)
+      ..invalidate(overviewProvider)
       ..invalidate(accountProvider);
     if (id != null) _ref.invalidate(transactionProvider(id));
   }

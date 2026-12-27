@@ -5,6 +5,7 @@ import '../../../../shared/models/api_response.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../../transactions/presentation/providers/transaction_providers.dart';
+import '../../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../../data/expected_income_repository.dart';
 import '../../domain/expected_income.dart';
 
@@ -69,6 +70,7 @@ class ExpectedIncomeActions {
       ..invalidate(openIncomeProvider)
       ..invalidate(transactionsProvider)
       ..invalidate(accountsProvider)
+      ..invalidate(overviewProvider)
       ..invalidate(accountProvider);
   }
 

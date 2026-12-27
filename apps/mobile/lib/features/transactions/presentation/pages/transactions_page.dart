@@ -7,7 +7,6 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/formatting/date_formatter.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
-import '../../domain/transaction.dart';
 import '../../domain/transaction_filter.dart';
 import '../providers/transaction_providers.dart';
 import '../widgets/transaction_filter_bar.dart';
@@ -87,16 +86,10 @@ class TransactionListView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final names = {
+    final names = <String, String>{
       for (final a in ref.watch(accountsProvider).value ?? const [])
         a.id: a.name,
     };
-    String accountOf(Transaction t) {
-      final from = names[t.accountId] ?? 'Account';
-      final to = t.destinationAccountId;
-      return to == null ? from : '$from → ${names[to] ?? 'Account'}';
-    }
-
     final now = DateTime.now();
     final rows = <Widget>[];
     for (var i = 0; i < list.items.length; i++) {
@@ -111,7 +104,7 @@ class TransactionListView extends ConsumerWidget {
       rows.add(
         TransactionTile(
           transaction: t,
-          accountName: accountOf(t),
+          accountName: accountLabel(t, names),
           onTap: () => context.push(RoutePaths.transaction(t.id)),
         ),
       );

@@ -4,6 +4,7 @@ import '../../../../core/network/network_providers.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../../transactions/presentation/providers/transaction_providers.dart';
+import '../../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../../data/savings_repository.dart';
 import '../../domain/savings_goal.dart';
 
@@ -63,6 +64,7 @@ class SavingsActions {
       ..invalidate(savingsGoalsProvider)
       ..invalidate(transactionsProvider)
       ..invalidate(accountsProvider)
+      ..invalidate(overviewProvider)
       ..invalidate(accountProvider);
   }
 }

@@ -5,6 +5,7 @@ import '../../../../shared/models/api_response.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../../transactions/presentation/providers/transaction_providers.dart';
+import '../../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../../data/commitment_repository.dart';
 import '../../domain/commitment.dart';
 
@@ -56,7 +57,8 @@ class CommitmentActions {
     );
     _ref
       ..invalidate(commitmentsProvider)
-      ..invalidate(billsDueProvider);
+      ..invalidate(billsDueProvider)
+      ..invalidate(overviewProvider);
   }
 
   /// Task 11.5.8: the payment is recorded as an expense.
@@ -81,6 +83,7 @@ class CommitmentActions {
       ..invalidate(commitmentsProvider)
       ..invalidate(transactionsProvider)
       ..invalidate(accountsProvider)
+      ..invalidate(overviewProvider)
       ..invalidate(accountProvider);
   }
 }
