@@ -55,6 +55,12 @@ class ForecastPage extends ConsumerWidget {
             children: [
               ShortfallCard(forecast: f),
               const SizedBox(height: AppSpacing.md),
+              OutlinedButton.icon(
+                onPressed: () => context.push(RoutePaths.whatIf),
+                icon: const Icon(Icons.alt_route),
+                label: const Text('Try a what-if'),
+              ),
+              const SizedBox(height: AppSpacing.md),
               SectionCard(
                 title: 'Projected balance',
                 trailing: const DataKindChip(DataKind.projected),
