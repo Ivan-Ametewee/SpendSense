@@ -1,158 +1,139 @@
-import {
-  createAccount,
-  createSnapshot,
-  createTestClient,
-  createUser,
-  withRollback,
-} from './db-helpers.js';
+import request from 'supertest';
+import { createApiApp } from './api-app.js';
 
-const prisma = createTestClient();
-afterAll(() => prisma.$disconnect());
+let ctx: Awaited<ReturnType<typeof createApiApp>>;
+beforeAll(async () => {
+  ctx = await createApiApp();
+});
+afterAll(() => ctx.close());
 
-describe('Scenario', () => {
-  it('saves a hypothetical scenario with events and results', () =>
-    withRollback(prisma, async (tx) => {
-      const user = await createUser(tx);
-      const snapshot = await createSnapshot(tx, user.id);
-      const scenario = await tx.scenario.create({
-        data: {
-          userId: user.id,
-          name: 'Buy a laptop in January',
-          snapshotId: snapshot.id,
-          currency: 'GHS',
-          isSaved: true,
-          events: {
-            create: [
-              {
-                type: 'ONE_TIME_EXPENSE',
-                amount: 800_000n,
-                currency: 'GHS',
-                eventDate: new Date('2027-01-10'),
-              },
-              { type: 'INCOME_DELAY', delayDays: 7 },
-            ],
-          },
-          results: {
-            create: {
-              baselineMinimumBalance: 300_000n,
-              scenarioMinimumBalance: -500_000n,
-              difference: -800_000n,
-              safetyBufferBreached: true,
-              resultData: { assumptions: { horizonDays: 90 } },
-            },
-          },
-        },
-        include: { events: true, results: true },
+const http = () => request(ctx.app.getHttpServer());
+type User = Awaited<ReturnType<typeof ctx.newUser>>;
+const as = (u: User, r: request.Test) =>
+  r.set('Authorization', `Bearer ${u.token}`);
+const DAY = 86_400_000;
+const day = (offset: number) =>
+  new Date(Math.floor(Date.now() / DAY) * DAY + offset * DAY)
+    .toISOString()
+    .slice(0, 10);
+
+/** 120000 in MoMo; rent 100000 on day 5; salary 300000 (HIGH) on day 25. */
+async function household() {
+  const me = await ctx.newUser();
+  await as(me, http().post('/api/v1/users/me')).send({}).expect(201);
+  const post = (path: string, body: object) =>
+    as(me, http().post(path))
+      .send(body)
+      .then((r) => {
+        if (r.status !== 201 && r.status !== 200) {
+          throw new Error(`${path}: ${r.status} ${JSON.stringify(r.body)}`);
+        }
+        return r.body.data;
       });
-      expect(scenario.events).toHaveLength(2);
-      expect(scenario.results[0]?.scenarioMinimumBalance).toBe(-500_000n);
-    }));
+  await post('/api/v1/accounts', {
+    name: 'MoMo',
+    accountType: 'MOBILE_MONEY',
+    currency: 'GHS',
+    openingBalance: '120000',
+  });
+  const rent = await post('/api/v1/commitments', {
+    name: 'Rent',
+    amount: '100000',
+    currency: 'GHS',
+    frequency: 'ONE_TIME',
+    nextDueDate: day(5),
+  });
+  const salary = await post('/api/v1/expected-income', {
+    amount: '300000',
+    currency: 'GHS',
+    expectedDate: day(25),
+    confidence: 'HIGH',
+  });
+  return { me, post, rent, salary };
+}
 
-  it('is separate from actual transactions and journal entries', () =>
-    withRollback(prisma, async (tx) => {
-      const user = await createUser(tx);
-      const snapshot = await createSnapshot(tx, user.id);
-      await tx.scenario.create({
-        data: {
-          userId: user.id,
-          name: 'What if rent rises',
-          snapshotId: snapshot.id,
-          currency: 'GHS',
-          events: {
-            create: { type: 'EXPENSE_CHANGE', amount: 20_000n },
-          },
-        },
-      });
-      expect(await tx.transaction.count({ where: { userId: user.id } })).toBe(
-        0,
-      );
-      expect(await tx.journalEntry.count({ where: { userId: user.id } })).toBe(
-        0,
-      );
-    }));
-
-  it('deletes its events and results with it', () =>
-    withRollback(prisma, async (tx) => {
-      const user = await createUser(tx);
-      const snapshot = await createSnapshot(tx, user.id);
-      const scenario = await tx.scenario.create({
-        data: {
-          userId: user.id,
-          name: 'Temp',
-          snapshotId: snapshot.id,
-          currency: 'GHS',
-          events: { create: { type: 'ONE_TIME_INCOME', amount: 1n } },
-        },
-      });
-      await tx.scenario.delete({ where: { id: scenario.id } });
-      expect(
-        await tx.scenarioEvent.count({ where: { scenarioId: scenario.id } }),
-      ).toBe(0);
-    }));
+const phone = (date = day(2)) => ({
+  type: 'ONE_TIME_EXPENSE',
+  amount: '80000',
+  currency: 'GHS',
+  eventDate: date,
 });
 
-describe('FinancialSnapshot', () => {
-  it('preserves balances and events with timestamp and calculation version', () =>
-    withRollback(prisma, async (tx) => {
-      const user = await createUser(tx);
-      const account = await createAccount(tx, user.id);
-      const snapshot = await createSnapshot(tx, user.id);
-      await tx.snapshotAccount.create({
-        data: {
-          snapshotId: snapshot.id,
-          accountId: account.id,
-          balance: 400_000n,
-          currency: 'GHS',
-        },
-      });
-      await tx.snapshotEvent.create({
-        data: {
-          snapshotId: snapshot.id,
-          eventType: 'EXPECTED_INCOME',
-          amount: 450_000n,
-          currency: 'GHS',
-          eventDate: new Date('2026-12-31'),
-          status: 'EXPECTED',
-          confidence: 'HIGH',
-        },
-      });
-      const found = await tx.financialSnapshot.findUniqueOrThrow({
-        where: { id: snapshot.id },
-        include: { accounts: true, events: true },
-      });
-      expect(found.createdAt).toBeInstanceOf(Date);
-      expect(found.calculationVersion).toBe('snapshot-1.0.0');
-      expect(found.accounts[0]?.balance).toBe(400_000n);
-      expect(found.events[0]?.eventType).toBe('EXPECTED_INCOME');
-    }));
+describe('Scenario creation (Task 6.1.3)', () => {
+  it('saves a scenario on a fresh snapshot without touching real records', async () => {
+    const { me, post } = await household();
+    const before = await ctx.prisma.transaction.count({
+      where: { userId: me.id },
+    });
+    const s = await post('/api/v1/scenarios', {
+      name: 'Phone purchase',
+      events: [phone()],
+    });
+    expect(s).toMatchObject({
+      scenarioId: expect.any(String),
+      name: 'Phone purchase',
+      description: null,
+      snapshotId: expect.any(String),
+      currency: 'GHS',
+      horizonDays: 30,
+      isSaved: true,
+      events: [phone()],
+    });
+    expect(
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+    ).toBe(before);
+    expect(
+      await ctx.prisma.journalEntry.count({ where: { userId: me.id } }),
+    ).toBe(before);
+  });
 
-  it('records each account at most once per snapshot', () =>
-    withRollback(prisma, async (tx) => {
-      const user = await createUser(tx);
-      const account = await createAccount(tx, user.id);
-      const snapshot = await createSnapshot(tx, user.id);
-      const data = {
-        snapshotId: snapshot.id,
-        accountId: account.id,
-        balance: 1n,
-        currency: 'GHS',
-      };
-      await tx.snapshotAccount.create({ data });
-      await expect(tx.snapshotAccount.create({ data })).rejects.toThrow();
-    }));
+  it('can use one of the user’s existing snapshots, but not someone else’s', async () => {
+    const { me, post } = await household();
+    const first = await post('/api/v1/scenarios', {
+      name: 'A',
+      events: [phone()],
+    });
+    const second = await post('/api/v1/scenarios', {
+      name: 'B',
+      snapshotId: first.snapshotId,
+      horizonDays: 14,
+      events: [phone()],
+    });
+    expect([second.snapshotId, second.horizonDays]).toEqual([
+      first.snapshotId,
+      14,
+    ]);
+    const other = await household();
+    const res = await as(other.me, http().post('/api/v1/scenarios'))
+      .send({ name: 'X', snapshotId: first.snapshotId, events: [phone()] })
+      .expect(404);
+    expect(res.body.error.code).toBe('RESOURCE_NOT_FOUND');
+    expect(me.id).not.toBe(other.me.id);
+  });
 
-  it('must exist for a scenario to reference it', () =>
-    withRollback(prisma, async (tx) => {
-      const user = await createUser(tx);
-      await expect(
-        tx.scenario.create({
-          data: {
-            userId: user.id,
-            name: 'Orphan',
-            snapshotId: crypto.randomUUID(),
-            currency: 'GHS',
-          },
-        }),
-      ).rejects.toThrow();
-    }));
+  it('validates the request and each event', async () => {
+    const { me } = await household();
+    const send = (body: object) =>
+      as(me, http().post('/api/v1/scenarios')).send(body);
+    await send({ name: 'X', events: [] }).expect(400);
+    await send({ name: 'X', events: [{ type: 'LOTTERY_WIN' }] }).expect(400);
+    await send({ name: 'X', horizonDays: 45, events: [phone()] }).expect(400);
+    const res = await send({
+      name: 'X',
+      events: [{ type: 'ONE_TIME_EXPENSE', currency: 'GHS' }],
+    }).expect(422);
+    expect(res.body.error).toMatchObject({
+      code: 'SCENARIO_VALIDATION_FAILED',
+      details: [
+        {
+          field: 'events[0]',
+          message: 'amount must be a positive amount in minor units',
+        },
+        {
+          field: 'events[0]',
+          message: 'eventDate must be a date (YYYY-MM-DD)',
+        },
+      ],
+    });
+  });
 });

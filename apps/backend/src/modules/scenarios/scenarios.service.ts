@@ -1,0 +1,104 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { AppException } from '../../common/exceptions/app.exception.js';
+import { ErrorCode } from '../../common/exceptions/error-codes.js';
+import { parseDateOnly } from '../../common/validation/date-only.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { SnapshotService } from '../forecasting/snapshot.service.js';
+import { parseScenarioEvent } from './domain/scenario-event.js';
+import type { CreateScenarioDto } from './dto/create-scenario.dto.js';
+import type { ScenarioEventDto } from './dto/scenario-event.dto.js';
+
+export const DEFAULT_SCENARIO_HORIZON = 30;
+
+const withEvents = {
+  events: { orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }] },
+};
+
+/**
+ * Saved scenarios (Phase 6.1). Scenario data lives only in the scenario
+ * tables: nothing here touches accounts, transactions or the ledger.
+ */
+@Injectable()
+export class ScenariosService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly snapshots: SnapshotService,
+  ) {}
+
+  /** Creates a scenario on a snapshot (Task 6.1.3). */
+  async create(userId: string, input: CreateScenarioDto, isSaved = true) {
+    assertParseable(input.events);
+    const snapshot = await this.snapshotFor(userId, input.snapshotId);
+    return this.prisma.scenario.create({
+      data: {
+        userId,
+        name: input.name,
+        description: input.description ?? null,
+        snapshotId: snapshot.id,
+        currency: snapshot.currency,
+        horizonDays: input.horizonDays ?? DEFAULT_SCENARIO_HORIZON,
+        isSaved,
+        events: { create: input.events.map(toEventRow) },
+      },
+      include: withEvents,
+    });
+  }
+
+  /** The given snapshot if it is the user's, else a fresh one. */
+  private async snapshotFor(userId: string, snapshotId?: string) {
+    if (snapshotId) {
+      const snapshot = await this.prisma.financialSnapshot.findFirst({
+        where: { id: snapshotId, userId },
+        select: { id: true, currency: true },
+      });
+      if (!snapshot) throw notFound('We could not find that snapshot.');
+      return snapshot;
+    }
+    const prefs = await this.prisma.userPreference.findUnique({
+      where: { userId },
+    });
+    return this.snapshots.create(userId, prefs?.defaultCurrency ?? 'GHS');
+  }
+}
+
+/** Refuses events missing what their type needs (422). */
+export function assertParseable(events: readonly ScenarioEventDto[]) {
+  const details = events.flatMap((e, i) => {
+    const parsed = parseScenarioEvent(e);
+    return 'problems' in parsed
+      ? parsed.problems.map((message) => ({ field: `events[${i}]`, message }))
+      : [];
+  });
+  if (details.length > 0) {
+    throw scenarioInvalid(details);
+  }
+}
+
+export function scenarioInvalid(details: { field: string; message: string }[]) {
+  return new AppException(
+    ErrorCode.SCENARIO_VALIDATION_FAILED,
+    'Check the scenario events and try again.',
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    details,
+  );
+}
+
+export function notFound(message: string) {
+  return new AppException(
+    ErrorCode.RESOURCE_NOT_FOUND,
+    message,
+    HttpStatus.NOT_FOUND,
+  );
+}
+
+function toEventRow(e: ScenarioEventDto) {
+  return {
+    type: e.type,
+    amount: e.amount === undefined ? null : BigInt(e.amount),
+    currency: e.currency ?? null,
+    eventDate: e.eventDate === undefined ? null : parseDateOnly(e.eventDate),
+    delayDays: e.delayDays ?? null,
+    parameters: e.parameters as Prisma.InputJsonObject | undefined,
+  };
+}
