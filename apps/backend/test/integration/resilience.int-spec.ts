@@ -206,3 +206,110 @@ describe('Resilience endpoint (Task 7.3.2)', () => {
     await as(me, http().get('/api/v1/resilience/history?limit=0')).expect(400);
   });
 });
+
+describe('Resilience acceptance (Task 7.3.4)', () => {
+  const get = (me: User) =>
+    as(me, http().get('/api/v1/resilience'))
+      .expect(200)
+      .then((r) => r.body.data);
+
+  it('every indicator states its formula', async () => {
+    const { me } = await household();
+    const r = await get(me);
+    for (const d of Object.values(r.details) as { formula: string }[]) {
+      expect(d.formula.length).toBeGreaterThan(20);
+    }
+  });
+
+  it('missing data is unavailable, never fabricated', async () => {
+    const { me } = await newUser();
+    const r = await get(me);
+    expect(r.indicators).toEqual({
+      emergencyFundCoverageMonths: null,
+      upcomingObligationCoverage: 'UNAVAILABLE',
+      incomeReliability: 'UNAVAILABLE',
+      debtPressure: 'UNAVAILABLE',
+      cashFlowStability: 'UNAVAILABLE',
+    });
+    expect(r.availableLiquidFunds).toBeNull();
+    expect(r.recommendations).toEqual([]);
+  });
+
+  it('a steady household gets no recommendations', async () => {
+    const u = await newUser();
+    await u.post('/api/v1/accounts', {
+      name: 'Bank',
+      accountType: 'BANK',
+      currency: 'GHS',
+      openingBalance: '500000',
+    });
+    await u.post('/api/v1/accounts', {
+      name: 'Savings',
+      accountType: 'SAVINGS',
+      currency: 'GHS',
+      openingBalance: '400000',
+    });
+    await u.post('/api/v1/commitments', {
+      name: 'Rent',
+      amount: '100000',
+      currency: 'GHS',
+      frequency: 'ONE_TIME',
+      nextDueDate: day(5),
+    });
+    await u.post('/api/v1/expected-income', {
+      amount: '300000',
+      currency: 'GHS',
+      expectedDate: day(20),
+      confidence: 'HIGH',
+    });
+    const r = await get(u.me);
+    expect(r.indicators).toEqual({
+      emergencyFundCoverageMonths: 4,
+      upcomingObligationCoverage: 'COVERED',
+      incomeReliability: 'HIGH',
+      debtPressure: 'LOW',
+      cashFlowStability: 'STABLE',
+    });
+    expect(r.recommendations).toEqual([]);
+  });
+
+  it('a low income is not penalised: the same position at a smaller scale reads the same', async () => {
+    const make = async (scale: bigint) => {
+      const u = await newUser();
+      const m = (v: bigint) => String(v * scale);
+      await u.post('/api/v1/accounts', {
+        name: 'Cash',
+        accountType: 'CASH',
+        currency: 'GHS',
+        openingBalance: m(500n),
+      });
+      await u.post('/api/v1/accounts', {
+        name: 'Savings',
+        accountType: 'SAVINGS',
+        currency: 'GHS',
+        openingBalance: m(200n),
+      });
+      await u.post('/api/v1/commitments', {
+        name: 'Rent',
+        amount: m(100n),
+        currency: 'GHS',
+        frequency: 'ONE_TIME',
+        nextDueDate: day(5),
+      });
+      await u.post('/api/v1/expected-income', {
+        amount: m(300n),
+        currency: 'GHS',
+        expectedDate: day(20),
+        confidence: 'MEDIUM',
+      });
+      return (await get(u.me)).indicators;
+    };
+    expect(await make(10n)).toEqual(await make(1000n));
+  });
+
+  it('returns no score of the person', async () => {
+    const { me } = await household();
+    const text = JSON.stringify(await get(me)).toLowerCase();
+    expect(text).not.toMatch(/score|credit|worth|rating/);
+  });
+});
