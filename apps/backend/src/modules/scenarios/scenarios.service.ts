@@ -45,6 +45,25 @@ export class ScenariosService {
     });
   }
 
+  /** The user's saved scenarios, newest first (Task 6.1.4). */
+  list(userId: string) {
+    return this.prisma.scenario.findMany({
+      where: { userId, isSaved: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: withEvents,
+    });
+  }
+
+  /** One of the user's scenarios with its events (Task 6.1.5). */
+  async get(userId: string, scenarioId: string) {
+    const scenario = await this.prisma.scenario.findFirst({
+      where: { id: scenarioId, userId },
+      include: withEvents,
+    });
+    if (!scenario) throw notFound('We could not find that scenario.');
+    return scenario;
+  }
+
   /** The given snapshot if it is the user's, else a fresh one. */
   private async snapshotFor(userId: string, snapshotId?: string) {
     if (snapshotId) {

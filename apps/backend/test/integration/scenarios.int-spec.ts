@@ -137,3 +137,40 @@ describe('Scenario creation (Task 6.1.3)', () => {
     });
   });
 });
+
+describe('Scenario listing (Task 6.1.4)', () => {
+  it('lists the user’s saved scenarios, newest first, and nobody else’s', async () => {
+    const { me, post } = await household();
+    const a = await post('/api/v1/scenarios', { name: 'A', events: [phone()] });
+    const b = await post('/api/v1/scenarios', { name: 'B', events: [phone()] });
+    const other = await household();
+    await other.post('/api/v1/scenarios', {
+      name: 'Theirs',
+      events: [phone()],
+    });
+    const res = await as(me, http().get('/api/v1/scenarios')).expect(200);
+    expect(
+      res.body.data.map((s: { scenarioId: string }) => s.scenarioId),
+    ).toEqual([b.scenarioId, a.scenarioId]);
+  });
+});
+
+describe('Scenario retrieval (Task 6.1.5)', () => {
+  it('returns the scenario with its events; 404 for others', async () => {
+    const { me, post } = await household();
+    const s = await post('/api/v1/scenarios', { name: 'A', events: [phone()] });
+    const res = await as(
+      me,
+      http().get(`/api/v1/scenarios/${s.scenarioId}`),
+    ).expect(200);
+    expect(res.body.data).toMatchObject({
+      scenarioId: s.scenarioId,
+      events: [phone()],
+    });
+    const other = await household();
+    await as(other.me, http().get(`/api/v1/scenarios/${s.scenarioId}`)).expect(
+      404,
+    );
+    await as(me, http().get('/api/v1/scenarios/nope')).expect(404);
+  });
+});
