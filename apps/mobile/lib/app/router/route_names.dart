@@ -3,5 +3,15 @@ abstract final class RoutePaths {
   static const welcome = '/welcome';
   static const signIn = '/sign-in';
   static const register = '/register';
+
+  /// Shown while checking the session, or if that check failed.
+  static const starting = '/starting';
+
+  static const onboarding = '/onboarding';
+  static const onboardingCurrency = '/onboarding/currency';
+  static const onboardingTimezone = '/onboarding/timezone';
+  static const onboardingAccount = '/onboarding/account';
+  static const onboardingBalance = '/onboarding/balance';
+
   static const home = '/';
 }

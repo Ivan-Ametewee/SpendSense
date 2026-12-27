@@ -2,13 +2,17 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:spendsense/app/app.dart';
+import 'package:spendsense/app/session/session_providers.dart';
 import 'package:spendsense/features/authentication/presentation/providers/auth_providers.dart';
 
 import 'fake_auth_repository.dart';
+import 'fake_onboarding_repository.dart';
 
-/// The app with a fake auth repository (signed out unless given one).
+/// The app with fake auth (signed out unless given) and onboarding
+/// (already done unless given).
 Widget testApp({
   FakeAuthRepository? auth,
+  FakeOnboardingRepository? onboarding,
   List<Override> overrides = const [],
   double textScale = 1,
 }) => MediaQuery(
@@ -16,6 +20,9 @@ Widget testApp({
   child: ProviderScope(
     overrides: [
       authRepositoryProvider.overrideWithValue(auth ?? FakeAuthRepository()),
+      onboardingRepositoryProvider.overrideWithValue(
+        onboarding ?? FakeOnboardingRepository(),
+      ),
       ...overrides,
     ],
     child: const SpendSenseApp(),

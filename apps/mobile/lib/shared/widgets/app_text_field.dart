@@ -19,6 +19,7 @@ class AppTextField extends StatefulWidget {
     this.enabled = true,
     this.onSubmitted,
     this.serverError,
+    this.prefixText,
   });
 
   final String label;
@@ -36,6 +37,9 @@ class AppTextField extends StatefulWidget {
 
   /// A problem the server reported for this field.
   final String? serverError;
+
+  /// Shown inside the field before the text, e.g. a currency symbol.
+  final String? prefixText;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -84,6 +88,7 @@ class _AppTextFieldState extends State<AppTextField> {
           onFieldSubmitted: widget.onSubmitted,
           decoration: InputDecoration(
             hintText: widget.hint,
+            prefixText: widget.prefixText,
             errorText: widget.serverError,
             errorMaxLines: 3,
             suffixIcon: widget.obscurable
