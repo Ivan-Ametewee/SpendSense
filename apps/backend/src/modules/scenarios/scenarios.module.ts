@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ForecastingModule } from '../forecasting/forecasting.module.js';
+import { ScenarioSimulationService } from './scenario-simulation.service.js';
 import { ScenariosController } from './scenarios.controller.js';
 import { ScenariosService } from './scenarios.service.js';
 
@@ -10,6 +11,7 @@ import { ScenariosService } from './scenarios.service.js';
 @Module({
   imports: [ForecastingModule],
   controllers: [ScenariosController],
-  providers: [ScenariosService],
+  providers: [ScenariosService, ScenarioSimulationService],
+  exports: [ScenarioSimulationService],
 })
 export class ScenariosModule {}

@@ -1,4 +1,6 @@
 import request from 'supertest';
+import { ScenarioSimulationService } from '../../src/modules/scenarios/scenario-simulation.service.js';
+import { ScenariosService } from '../../src/modules/scenarios/scenarios.service.js';
 import { createApiApp } from './api-app.js';
 
 let ctx: Awaited<ReturnType<typeof createApiApp>>;
@@ -252,5 +254,129 @@ describe('Scenario deletion (Task 6.1.7)', () => {
     expect(
       await ctx.prisma.transaction.count({ where: { userId: me.id } }),
     ).toBe(txBefore);
+  });
+});
+
+describe('Scenario result persistence (Task 6.2.9)', () => {
+  const run = async (userId: string, scenarioId: string) =>
+    ctx.app
+      .get(ScenarioSimulationService)
+      .calculate(await ctx.app.get(ScenariosService).get(userId, scenarioId));
+
+  it('stores a traceable comparison with the baseline, touching nothing real', async () => {
+    const { me, post, rent } = await household();
+    const s = await post('/api/v1/scenarios', {
+      name: 'Phone',
+      events: [phone()],
+    });
+    const counts = async () => [
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+      await ctx.prisma.journalEntry.count({ where: { userId: me.id } }),
+    ];
+    const before = await counts();
+    const r = await run(me.id, s.scenarioId);
+    expect(r).toMatchObject({
+      scenarioId: s.scenarioId,
+      baselineMinimumBalance: 20000n,
+      scenarioMinimumBalance: -60000n,
+      difference: -80000n,
+      safetyBufferBreached: true,
+    });
+    const occurrence = await ctx.prisma.scheduledEvent.findFirstOrThrow({
+      where: { commitmentId: rent.id },
+    });
+    expect(r.resultData).toMatchObject({
+      snapshotId: s.snapshotId,
+      horizonDays: 30,
+      engineVersion: 'cash-flow/1.0.0',
+      startDate: day(0),
+      events: [phone()],
+      baselineRiskDate: null,
+      scenarioRiskDate: day(5),
+      affectedCommitments: [
+        {
+          sourceId: occurrence.id,
+          type: 'COMMITMENT',
+          amount: '100000',
+          date: day(5),
+        },
+      ],
+      assumptionText: [
+        'GHS 800.00 is spent on ' + day(2) + '.',
+        'Existing expected income remains unchanged.',
+        'Only expected income with HIGH confidence or better is counted.',
+      ],
+    });
+    expect((r.resultData as { points: unknown[] }).points).toHaveLength(30);
+    expect(await counts()).toEqual(before);
+  });
+
+  it('simulates delayed income and changed bills by their real ids', async () => {
+    const { me, post, rent, salary } = await household();
+    const s = await post('/api/v1/scenarios', {
+      name: 'Bad month',
+      events: [
+        {
+          type: 'INCOME_DELAY',
+          delayDays: 10,
+          parameters: { expectedIncomeId: salary.id },
+        },
+        {
+          type: 'RECURRING_EXPENSE_CHANGE',
+          parameters: {
+            commitmentId: rent.id,
+            newAmount: '130000',
+            effectiveDate: day(1),
+          },
+        },
+      ],
+    });
+    const r = await run(me.id, s.scenarioId);
+    expect([r.baselineMinimumBalance, r.scenarioMinimumBalance]).toEqual([
+      20000n,
+      -10000n,
+    ]);
+    const points = (r.resultData as { points: { scenarioBalance: string }[] })
+      .points;
+    expect(points.at(-1)!.scenarioBalance).toBe('-10000'); // the salary left the horizon
+  });
+
+  it('refuses events the snapshot cannot support', async () => {
+    const { me, post } = await household();
+    const other = await household();
+    const s = await post('/api/v1/scenarios', {
+      name: 'Bad',
+      events: [
+        {
+          type: 'INCOME_DELAY',
+          delayDays: 3,
+          parameters: { expectedIncomeId: other.salary.id },
+        },
+      ],
+    });
+    await expect(run(me.id, s.scenarioId)).rejects.toMatchObject({
+      status: 422,
+    });
+  });
+
+  it('is reproducible and unaffected by later real changes', async () => {
+    const { me, post } = await household();
+    const s = await post('/api/v1/scenarios', {
+      name: 'Phone',
+      events: [phone()],
+    });
+    const first = await run(me.id, s.scenarioId);
+    await post('/api/v1/transactions', {
+      accountId: (
+        await ctx.prisma.account.findFirstOrThrow({ where: { userId: me.id } })
+      ).id,
+      type: 'EXPENSE',
+      amount: '50000',
+      currency: 'GHS',
+      transactionDate: new Date().toISOString(),
+    });
+    const second = await run(me.id, s.scenarioId);
+    expect(second.scenarioMinimumBalance).toBe(first.scenarioMinimumBalance);
+    expect(second.resultData).toEqual(first.resultData);
   });
 });
