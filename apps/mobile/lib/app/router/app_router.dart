@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/accounts/presentation/pages/account_details_page.dart';
+import '../../features/accounts/presentation/pages/account_form_page.dart';
 import '../../features/accounts/presentation/pages/accounts_page.dart';
 import '../../features/authentication/presentation/pages/register_page.dart';
 import '../../features/authentication/presentation/pages/sign_in_page.dart';
@@ -55,6 +57,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'accounts',
                     builder: (context, state) => const AccountsPage(),
+                    routes: [
+                      GoRoute(
+                        path: 'new',
+                        builder: (context, state) => const AccountFormPage(),
+                      ),
+                      GoRoute(
+                        path: ':id',
+                        builder: (context, state) => AccountDetailsPage(
+                          accountId: state.pathParameters['id']!,
+                        ),
+                        routes: [
+                          GoRoute(
+                            path: 'edit',
+                            builder: (context, state) => EditAccountPage(
+                              accountId: state.pathParameters['id']!,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ],
               ),

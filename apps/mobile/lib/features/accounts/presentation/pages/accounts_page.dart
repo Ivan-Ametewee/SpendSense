@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../app/router/route_names.dart';
 
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../shared/widgets/state_views.dart';
@@ -16,6 +19,11 @@ class AccountsPage extends ConsumerWidget {
     final accounts = ref.watch(accountsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Accounts')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push(RoutePaths.newAccount),
+        icon: const Icon(Icons.add),
+        label: const Text('Add account'),
+      ),
       body: AsyncStateView<List<Account>>(
         value: accounts,
         onRetry: () => ref.invalidate(accountsProvider),
@@ -34,6 +42,11 @@ class AccountsPage extends ConsumerWidget {
   }
 }
 
+Widget _tile(BuildContext context, Account a) => AccountTile(
+  account: a,
+  onTap: () => context.push(RoutePaths.account(a.id)),
+);
+
 class _AccountList extends StatelessWidget {
   const _AccountList({required this.accounts});
 
@@ -48,7 +61,7 @@ class _AccountList extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       children: [
-        for (final a in active) AccountTile(account: a),
+        for (final a in active) _tile(context, a),
         if (archived.isNotEmpty) ...[
           Padding(
             padding: AppSpacing.screen.copyWith(
@@ -57,10 +70,14 @@ class _AccountList extends StatelessWidget {
             ),
             child: Text('Archived', style: text.titleSmall),
           ),
-          for (final a in archived) AccountTile(account: a),
+          for (final a in archived) _tile(context, a),
         ],
         Padding(
-          padding: AppSpacing.screen.copyWith(top: AppSpacing.lg),
+          // Room for the add button.
+          padding: AppSpacing.screen.copyWith(
+            top: AppSpacing.lg,
+            bottom: AppSpacing.xxxl * 2,
+          ),
           child: Text(
             'Balances come from your recorded transactions.',
             style: text.bodySmall?.copyWith(

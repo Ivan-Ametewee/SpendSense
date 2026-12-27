@@ -16,4 +16,7 @@ abstract final class RoutePaths {
   static const home = '/';
   static const more = '/more';
   static const accounts = '/more/accounts';
+  static const newAccount = '/more/accounts/new';
+  static String account(String id) => '/more/accounts/$id';
+  static String editAccount(String id) => '/more/accounts/$id/edit';
 }
