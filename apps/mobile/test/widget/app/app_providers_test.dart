@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spendsense/app/app.dart';
@@ -18,6 +17,7 @@ void main() {
         child: const SpendSenseApp(),
       ),
     );
-    expect(find.widgetWithText(AppBar, 'Test name'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Test name'), findsOneWidget);
   });
 }

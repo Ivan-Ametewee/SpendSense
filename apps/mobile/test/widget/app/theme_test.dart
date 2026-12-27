@@ -46,8 +46,10 @@ void main() {
     expect(Theme.of(context).colorScheme.primary, AppColors.primary);
     expect(context.financeColors.income, AppColors.income);
 
-    final balance = tester.widget<Text>(find.text('GH₵0.00'));
-    expect(balance.style, Theme.of(context).textTheme.displaySmall);
+    final headline = tester.widget<Text>(
+      find.text('Know where your money stands'),
+    );
+    expect(headline.style, Theme.of(context).textTheme.headlineSmall);
 
     final buttonSize = tester.getSize(find.byType(FilledButton));
     expect(buttonSize.height, greaterThanOrEqualTo(48));

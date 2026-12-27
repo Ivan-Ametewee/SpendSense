@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/authentication/presentation/pages/register_page.dart';
+import '../../features/authentication/presentation/pages/sign_in_page.dart';
 import '../../features/authentication/presentation/pages/welcome_page.dart';
 import '../../features/dashboard/presentation/pages/home_page.dart';
 import 'route_names.dart';
@@ -13,6 +15,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.welcome,
         builder: (context, state) => const WelcomePage(),
+      ),
+      GoRoute(
+        path: RoutePaths.signIn,
+        builder: (context, state) => const SignInPage(),
+      ),
+      GoRoute(
+        path: RoutePaths.register,
+        builder: (context, state) => const RegisterPage(),
       ),
       GoRoute(
         path: RoutePaths.home,
