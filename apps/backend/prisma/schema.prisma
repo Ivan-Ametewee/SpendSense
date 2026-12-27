@@ -1099,6 +1099,10 @@ model Notification {
 
   data Json?
 
+  /// Identifies what the notification is about (e.g. "bill:<eventId>"), so
+  /// the same alert is never created twice for a user.
+  dedupeKey String? @map("dedupe_key")
+
   scheduledAt DateTime? @map("scheduled_at") @db.Timestamptz(3)
   sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
   readAt      DateTime? @map("read_at") @db.Timestamptz(3)
@@ -1107,6 +1111,7 @@ model Notification {
 
   user User @relation(fields: [userId], references: [id])
 
+  @@unique([userId, dedupeKey])
   @@index([userId, status, createdAt])
   @@map("notifications")
 }

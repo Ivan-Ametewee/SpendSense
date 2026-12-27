@@ -181,3 +181,30 @@ describe('notification preferences (Task 9.1.5)', () => {
     ).toBe(held.scheduledAt!.getTime() <= Date.now());
   });
 });
+
+describe('duplicate notification prevention (Task 9.2.5)', () => {
+  it('creates one notification per dedupe key, even concurrently', async () => {
+    const me = await newUser();
+    const input = {
+      type: 'UPCOMING_BILL' as const,
+      title: 'Rent',
+      message: 'Rent is due.',
+      dedupeKey: 'bill:abc',
+    };
+    const results = await Promise.all(
+      [1, 2, 3].map(() => service().create(me.id, input)),
+    );
+    expect(results.filter((r) => r !== null)).toHaveLength(1);
+    expect(await service().create(me.id, input)).toBeNull();
+    expect(
+      await ctx.prisma.notification.count({ where: { userId: me.id } }),
+    ).toBe(1);
+    const other = await newUser();
+    expect(await service().create(other.id, input)).not.toBeNull();
+    await service().create(me.id, { ...input, dedupeKey: undefined });
+    await service().create(me.id, { ...input, dedupeKey: undefined });
+    expect(
+      await ctx.prisma.notification.count({ where: { userId: me.id } }),
+    ).toBe(3);
+  });
+});

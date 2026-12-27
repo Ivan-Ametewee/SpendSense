@@ -6,7 +6,7 @@ import {
   decodeCursor,
   toPage,
 } from '../../common/http/pagination.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type {
   NotificationStatus,
   NotificationType,
@@ -26,6 +26,11 @@ export interface NewNotification {
   message: string;
   /** The records and figures behind the notification. */
   data?: Prisma.InputJsonObject;
+  /**
+   * What the alert is about (Task 9.2.5). A second notification with the
+   * same key for the user is not created.
+   */
+  dedupeKey?: string;
 }
 
 const notFound = () =>
@@ -42,7 +47,7 @@ export class NotificationsService {
 
   /**
    * Task 9.1.2: creates a notification unless the user turned that kind
-   * off (returns null). Inside quiet hours it is scheduled for when they
+   * off, or it duplicates an earlier one (both return null). Inside quiet hours it is scheduled for when they
    * end, in the user's timezone.
    */
   async create(userId: string, input: NewNotification, now = new Date()) {
@@ -52,17 +57,29 @@ export class NotificationsService {
     ]);
     if (!isEnabled(input.type, settings)) return null;
     const at = deliverAt(now, settings, prefs?.timezone ?? 'Africa/Accra');
-    return this.prisma.notification.create({
-      data: {
-        userId,
-        type: input.type,
-        title: input.title,
-        message: input.message,
-        data: input.data,
-        scheduledAt: at,
-        createdAt: now,
-      },
-    });
+    try {
+      return await this.prisma.notification.create({
+        data: {
+          userId,
+          type: input.type,
+          title: input.title,
+          message: input.message,
+          data: input.data,
+          dedupeKey: input.dedupeKey ?? null,
+          scheduledAt: at,
+          createdAt: now,
+        },
+      });
+    } catch (error) {
+      // Already notified about this (also under concurrent runs).
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   /**
