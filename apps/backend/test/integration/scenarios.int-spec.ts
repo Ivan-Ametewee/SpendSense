@@ -566,3 +566,84 @@ describe('Scenario comparison endpoint (Task 6.3.3)', () => {
       .expect(400);
   });
 });
+
+describe('Scenario history and recalculation (Task 6.3.4)', () => {
+  it('keeps every result traceable to the snapshot it used', async () => {
+    const { me, post } = await household();
+    const s = await post('/api/v1/scenarios', {
+      name: 'Phone',
+      events: [phone()],
+    });
+    const same = await as(
+      me,
+      http().post(`/api/v1/scenarios/${s.scenarioId}/recalculate`),
+    )
+      .send({})
+      .expect(200);
+    expect(same.body.data).toMatchObject({
+      snapshotId: s.snapshotId,
+      scenarioMinimumBalance: '-60000',
+    });
+    // Real life moves on: GHS 500 more spent.
+    const account = await ctx.prisma.account.findFirstOrThrow({
+      where: { userId: me.id },
+    });
+    await post('/api/v1/transactions', {
+      accountId: account.id,
+      type: 'EXPENSE',
+      amount: '50000',
+      currency: 'GHS',
+      transactionDate: new Date().toISOString(),
+    });
+    const fresh = await as(
+      me,
+      http().post(`/api/v1/scenarios/${s.scenarioId}/recalculate`),
+    )
+      .send({ refreshSnapshot: true })
+      .expect(200);
+    expect(fresh.body.data.snapshotId).not.toBe(s.snapshotId);
+    expect(fresh.body.data.scenarioMinimumBalance).toBe('-110000');
+    const history = (
+      await as(
+        me,
+        http().get(`/api/v1/scenarios/${s.scenarioId}/results`),
+      ).expect(200)
+    ).body.data;
+    expect(
+      history.map(
+        (r: { snapshotId: string; scenarioMinimumBalance: string }) => [
+          r.snapshotId,
+          r.scenarioMinimumBalance,
+        ],
+      ),
+    ).toEqual([
+      [fresh.body.data.snapshotId, '-110000'],
+      [s.snapshotId, '-60000'],
+      [s.snapshotId, '-60000'],
+    ]);
+    const limited = await as(
+      me,
+      http().get(`/api/v1/scenarios/${s.scenarioId}/results?limit=1`),
+    ).expect(200);
+    expect(limited.body.data).toHaveLength(1);
+  });
+
+  it('is scoped to the owner', async () => {
+    const { post } = await household();
+    const s = await post('/api/v1/scenarios', {
+      name: 'Phone',
+      events: [phone()],
+    });
+    const other = await household();
+    await as(
+      other.me,
+      http().get(`/api/v1/scenarios/${s.scenarioId}/results`),
+    ).expect(404);
+    await as(
+      other.me,
+      http().post(`/api/v1/scenarios/${s.scenarioId}/recalculate`),
+    )
+      .send({})
+      .expect(404);
+  });
+});

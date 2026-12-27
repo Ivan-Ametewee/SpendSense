@@ -7,12 +7,17 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user.decorator.js';
 import { ok } from '../../common/http/api-response.js';
 import { ParseIdPipe } from '../../common/validation/parse-id.pipe.js';
 import { CompareScenariosDto } from './dto/compare-scenarios.dto.js';
 import { CreateScenarioDto } from './dto/create-scenario.dto.js';
+import {
+  RecalculateScenarioDto,
+  ScenarioHistoryQuery,
+} from './dto/scenario-history.dto.js';
 import { UpdateScenarioDto } from './dto/update-scenario.dto.js';
 import { ScenarioSimulationService } from './scenario-simulation.service.js';
 import {
@@ -131,5 +136,38 @@ export class ScenariosController {
     @Param('scenarioId', ParseIdPipe) scenarioId: string,
   ) {
     return ok(await this.scenarios.remove(userId, scenarioId));
+  }
+
+  /** A scenario's results, newest first; each names its snapshot. */
+  @Get(':scenarioId/results')
+  async results(
+    @CurrentUserId() userId: string,
+    @Param('scenarioId', ParseIdPipe) scenarioId: string,
+    @Query() query: ScenarioHistoryQuery,
+  ) {
+    const results = await this.scenarios.results(
+      userId,
+      scenarioId,
+      query.limit ?? 20,
+    );
+    return ok(results.map((r) => toScenarioResultView(scenarioId, r)));
+  }
+
+  /**
+   * Recalculates a scenario (§17.6), on a fresh snapshot when asked.
+   * Earlier results stay, each with the snapshot it used.
+   */
+  @Post(':scenarioId/recalculate')
+  @HttpCode(200)
+  async recalculate(
+    @CurrentUserId() userId: string,
+    @Param('scenarioId', ParseIdPipe) scenarioId: string,
+    @Body() body: RecalculateScenarioDto,
+  ) {
+    const scenario = body.refreshSnapshot
+      ? await this.scenarios.refreshSnapshot(userId, scenarioId)
+      : await this.scenarios.get(userId, scenarioId);
+    const result = await this.simulation.calculate(scenario);
+    return ok(toScenarioResultView(scenarioId, result, { points: true }));
   }
 }

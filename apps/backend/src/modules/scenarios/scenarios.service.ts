@@ -169,6 +169,27 @@ export class ScenariosService {
     };
   }
 
+  /** A scenario's results, newest first (Task 6.3.4). */
+  async results(userId: string, scenarioId: string, limit: number) {
+    await this.get(userId, scenarioId);
+    return this.prisma.scenarioResult.findMany({
+      where: { scenarioId },
+      orderBy: [{ calculatedAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+    });
+  }
+
+  /** Points a scenario at a fresh snapshot of the user's records. */
+  async refreshSnapshot(userId: string, scenarioId: string) {
+    const scenario = await this.get(userId, scenarioId);
+    const snapshot = await this.snapshots.create(userId, scenario.currency);
+    return this.prisma.scenario.update({
+      where: { id: scenarioId },
+      data: { snapshotId: snapshot.id },
+      include: withLatestResult,
+    });
+  }
+
   /** The given snapshot if it is the user's, else a fresh one. */
   private async snapshotFor(userId: string, snapshotId?: string) {
     if (snapshotId) {
