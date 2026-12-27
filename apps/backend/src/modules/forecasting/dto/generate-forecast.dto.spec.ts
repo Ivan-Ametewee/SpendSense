@@ -35,6 +35,7 @@ describe('GenerateForecastDto', () => {
         includeExpectedIncome: 'yes',
         minimumIncomeConfidence: 'SURE',
         incomeDelayDays: 91,
+        excludeIncomeIds: ['nope'],
         extra: 1,
       }),
     ).toEqual(
@@ -45,6 +46,7 @@ describe('GenerateForecastDto', () => {
         'includeExpectedIncome',
         'minimumIncomeConfidence',
         'incomeDelayDays',
+        'excludeIncomeIds',
         'extra',
       ].sort(),
     );

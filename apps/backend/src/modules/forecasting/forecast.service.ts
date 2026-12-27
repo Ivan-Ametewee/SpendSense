@@ -56,6 +56,7 @@ export class ForecastService {
       minimumIncomeConfidence:
         request.minimumIncomeConfidence ??
         DEFAULT_ASSUMPTIONS.minimumIncomeConfidence,
+      excludedIncomeIds: request.excludeIncomeIds ?? [],
       incomeDelayDays:
         request.incomeDelayDays ?? DEFAULT_ASSUMPTIONS.incomeDelayDays,
       safetyBuffer: snapshot.safetyBuffer,

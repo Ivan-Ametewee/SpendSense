@@ -164,6 +164,23 @@ describe('selectIncome (5.3.3)', () => {
     expect(r.excluded[0].reason).toBe('BELOW_CONFIDENCE');
   });
 
+  it('leaves out income records the user excluded (5.4.3)', () => {
+    const r = selectIncome(
+      inputWith([
+        ev({ amount: 1n, sourceId: 'a' }),
+        ev({ amount: 2n, sourceId: 'b' }),
+      ]),
+      {
+        ...DEFAULT_ASSUMPTIONS,
+        excludedIncomeIds: ['b'],
+      },
+    );
+    expect(amounts(r.included)).toEqual([1n]);
+    expect(r.excluded.map((x) => [x.event.amount, x.reason])).toEqual([
+      [2n, 'EXCLUDED_BY_USER'],
+    ]);
+  });
+
   it('without expected income, no future income counts', () => {
     const r = selectIncome(inputWith(events), {
       ...DEFAULT_ASSUMPTIONS,

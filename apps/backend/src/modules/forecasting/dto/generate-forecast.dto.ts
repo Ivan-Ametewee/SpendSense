@@ -1,9 +1,12 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
+  IsUUID,
   Matches,
   Max,
   Min,
@@ -50,6 +53,13 @@ export class GenerateForecastDto {
     message: 'minimumIncomeConfidence must be LOW, MEDIUM or HIGH.',
   })
   minimumIncomeConfidence?: ConfidenceLevel;
+
+  /** Expected income records to leave out of this forecast. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID('all', { each: true, message: 'excludeIncomeIds must be ids.' })
+  excludeIncomeIds?: string[];
 
   /** Assume expected income arrives this many days late (default 0). */
   @IsOptional()

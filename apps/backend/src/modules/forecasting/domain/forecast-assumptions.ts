@@ -12,6 +12,8 @@ export interface ForecastAssumptions {
   includePlannedExpenses: boolean;
   /** Expected income below this confidence is left out. */
   minimumIncomeConfidence: ConfidenceLevel;
+  /** Expected income records the user chose to leave out (by id). */
+  excludedIncomeIds: readonly string[];
   /** Expected income is assumed to arrive this many days late. */
   incomeDelayDays: number;
   /** Minimum balance the user wants to keep, minor units. */
@@ -29,6 +31,7 @@ export const DEFAULT_ASSUMPTIONS: ForecastAssumptions = {
   includeExpectedIncome: true,
   includePlannedExpenses: true,
   minimumIncomeConfidence: 'HIGH',
+  excludedIncomeIds: [],
   incomeDelayDays: 0,
   safetyBuffer: 0n,
   shortfallRule: 'BELOW_SAFETY_BUFFER',

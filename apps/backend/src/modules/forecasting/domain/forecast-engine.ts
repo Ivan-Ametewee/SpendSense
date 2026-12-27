@@ -93,7 +93,10 @@ export function forecastInputFromSnapshot(
 
 /** Why an event was left out of a forecast. */
 export type ExclusionReason =
-  'EXPECTED_INCOME_EXCLUDED' | 'BELOW_CONFIDENCE' | 'PLANNED_EXPENSES_EXCLUDED';
+  | 'EXPECTED_INCOME_EXCLUDED'
+  | 'BELOW_CONFIDENCE'
+  | 'EXCLUDED_BY_USER'
+  | 'PLANNED_EXPENSES_EXCLUDED';
 
 export interface EventSelection {
   /** Events to apply, each dated on a projected day. */
@@ -138,8 +141,8 @@ function select(
  * The income a forecast applies (Tasks 5.3.3, 5.4.2). Conservative: only
  * income at least as certain as the minimum confidence (default HIGH)
  * counts, judged by its effective confidence, so late, delayed or doubtful
- * income is never silently treated as cash. Without expected income, no
- * future income counts.
+ * income is never silently treated as cash. The user may leave out chosen
+ * income records (5.4.3). Without expected income, no future income counts.
  */
 export function selectIncome(
   input: ForecastInput,
@@ -150,6 +153,9 @@ export function selectIncome(
     input.events.filter((e) => e.direction === 'INFLOW'),
     (e) => {
       if (!assumptions.includeExpectedIncome) return 'EXPECTED_INCOME_EXCLUDED';
+      if (e.sourceId && assumptions.excludedIncomeIds.includes(e.sourceId)) {
+        return 'EXCLUDED_BY_USER';
+      }
       if (
         !meetsConfidence(
           effectiveConfidence(e, input.startDate),

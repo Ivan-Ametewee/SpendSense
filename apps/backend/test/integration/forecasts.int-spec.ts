@@ -307,3 +307,24 @@ describe('Conservative income inclusion (Task 5.4.2)', () => {
     );
   });
 });
+
+describe('Optional income exclusion (Task 5.4.3)', () => {
+  it('leaves chosen income out and records it in the assumptions', async () => {
+    const { me } = await household();
+    const salary = (
+      await as(me, http().get('/api/v1/expected-income')).expect(200)
+    ).body.data.find((i: { amount: string }) => i.amount === '150000');
+    const res = await as(me, http().post('/api/v1/cash-flow/forecast'))
+      .send({ excludeIncomeIds: [salary.id] })
+      .expect(201);
+    expect(res.body.data.assumptions.excludedIncomeIds).toEqual([salary.id]);
+    expect(
+      res.body.data.points.every(
+        (p: { projectedInflow: string }) => p.projectedInflow === '0',
+      ),
+    ).toBe(true);
+    await as(me, http().post('/api/v1/cash-flow/forecast'))
+      .send({ excludeIncomeIds: ['x'] })
+      .expect(400);
+  });
+});
