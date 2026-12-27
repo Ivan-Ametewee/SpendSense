@@ -24,6 +24,9 @@ abstract final class RoutePaths {
   static const whatIf = '/plan/what-if';
   static const affordability = '/plan/afford';
   static const resilience = '/plan/resilience';
+  static const coach = '/coach';
+  static const newChat = '/coach/new';
+  static String chat(String id) => '/coach/$id';
   static const more = '/more';
   static const expectedIncome = '/more/income';
   static const newExpectedIncome = '/more/income/new';

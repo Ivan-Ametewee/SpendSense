@@ -15,6 +15,8 @@ import '../../features/commitments/presentation/pages/bills_page.dart';
 import '../../features/commitments/presentation/pages/new_commitment_page.dart';
 import '../../features/debts/presentation/pages/debts_page.dart';
 import '../../features/debts/presentation/pages/new_debt_page.dart';
+import '../../features/coach/presentation/pages/chat_page.dart';
+import '../../features/coach/presentation/pages/conversations_page.dart';
 import '../../features/forecasting/presentation/pages/forecast_page.dart';
 import '../../features/affordability/presentation/pages/affordability_page.dart';
 import '../../features/resilience/presentation/pages/resilience_page.dart';
@@ -123,6 +125,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'resilience',
                     builder: (context, state) => const ResiliencePage(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.coach,
+                builder: (context, state) => const ConversationsPage(),
+                routes: [
+                  GoRoute(
+                    path: 'new',
+                    builder: (context, state) => const ChatPage(),
+                  ),
+                  GoRoute(
+                    path: ':conversationId',
+                    builder: (context, state) => ChatPage(
+                      conversationId: state.pathParameters['conversationId'],
+                    ),
                   ),
                 ],
               ),

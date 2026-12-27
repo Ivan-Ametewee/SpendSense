@@ -29,6 +29,10 @@ class MainShell extends StatelessWidget {
           ),
           NavigationDestination(icon: Icon(Icons.query_stats), label: 'Plan'),
           NavigationDestination(
+            icon: Icon(Icons.forum_outlined),
+            label: 'Coach',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.menu),
             selectedIcon: Icon(Icons.menu_open),
             label: 'More',
