@@ -35,6 +35,8 @@ void main() {
     final auth = FakeAuthRepository(signedIn: true);
     await tester.pumpWidget(testApp(auth: auth));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(auth.calls, ['signOut']);

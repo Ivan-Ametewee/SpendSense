@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app.dart';
+import 'app/providers/app_providers.dart';
 import 'core/config/app_config.dart';
 import 'core/network/network_providers.dart';
 import 'core/security/secure_storage.dart';
@@ -29,6 +30,7 @@ Future<void> bootstrap() async {
   final auth = Supabase.instance.client.auth;
   runApp(
     ProviderScope(
+      retry: noAutomaticRetry,
       overrides: [
         appConfigProvider.overrideWithValue(config),
         authRepositoryProvider.overrideWithValue(SupabaseAuthRepository(auth)),

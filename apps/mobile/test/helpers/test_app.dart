@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:spendsense/app/app.dart';
+import 'package:spendsense/app/providers/app_providers.dart';
 import 'package:spendsense/app/session/session_providers.dart';
 import 'package:spendsense/features/authentication/presentation/providers/auth_providers.dart';
 
@@ -18,6 +19,7 @@ Widget testApp({
 }) => MediaQuery(
   data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
   child: ProviderScope(
+    retry: noAutomaticRetry,
     overrides: [
       authRepositoryProvider.overrideWithValue(auth ?? FakeAuthRepository()),
       onboardingRepositoryProvider.overrideWithValue(

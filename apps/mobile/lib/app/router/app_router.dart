@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/accounts/presentation/pages/accounts_page.dart';
 import '../../features/authentication/presentation/pages/register_page.dart';
 import '../../features/authentication/presentation/pages/sign_in_page.dart';
 import '../../features/authentication/presentation/pages/welcome_page.dart';
@@ -11,7 +12,9 @@ import '../../features/onboarding/presentation/pages/currency_page.dart';
 import '../../features/onboarding/presentation/pages/onboarding_intro_page.dart';
 import '../../features/onboarding/presentation/pages/opening_balance_page.dart';
 import '../../features/onboarding/presentation/pages/timezone_page.dart';
+import '../../features/settings/presentation/pages/more_page.dart';
 import '../session/session_providers.dart';
+import '../shell/main_shell.dart';
 import '../session/starting_page.dart';
 import 'auth_redirect.dart';
 import 'route_names.dart';
@@ -37,7 +40,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       _page(RoutePaths.onboardingTimezone, () => const TimezonePage()),
       _page(RoutePaths.onboardingAccount, () => const AccountSetupPage()),
       _page(RoutePaths.onboardingBalance, () => const OpeningBalancePage()),
-      _page(RoutePaths.home, () => const HomePage()),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => MainShell(shell: shell),
+        branches: [
+          StatefulShellBranch(
+            routes: [_page(RoutePaths.home, () => const HomePage())],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.more,
+                builder: (context, state) => const MorePage(),
+                routes: [
+                  GoRoute(
+                    path: 'accounts',
+                    builder: (context, state) => const AccountsPage(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
     ],
   );
   ref.onDispose(router.dispose);
