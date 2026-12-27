@@ -8,7 +8,7 @@
 
 ## Morning summary
 
-**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), and all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`).** Every task is committed on `main` and pushed, with all checks green at the last full run: 362 unit, 18 e2e and 573 integration tests; lint, format and build clean; no leftover test data.
+**Finished: all of Phase 2, the accounting engine (Tasks 2.1.1–2.6.12), Phase 3.1 (categories), 3.2 (income), 3.3 (commitments), 3.4 (savings) and 3.5 (debts): all of Phase 3, plus the 1.2.24 reset check, all of Phase 4 (summary calculations, spending analysis, `GET /financial-overview` with `/summary` and `/breakdown`), all of Phase 5 (deterministic cash-flow forecasting: snapshots, the forecast engine, `/cash-flow/forecast` and `/cash-flow/allowance`), and all of Phase 6 (financial time travel: `/scenarios`, simulate, compare, recalculate).** Every task is committed on `main` and pushed, with all checks green at the last full run: 362 unit, 18 e2e and 573 integration tests; lint, format and build clean; no leftover test data.
 
 What exists now (all behind Supabase auth, scoped to the caller):
 - `GET /ledger-accounts`: the user's chart of accounts.
@@ -26,7 +26,7 @@ Nothing is left on a branch.
 **☕ Where to start (10 minutes):**
 1. Skim the Decisions below. Most worth a look: debt accounting (debts that predate the books), CUSTOM frequency, the commitment anchor, and goals not linked to accounts.
 2. Skim the decisions marked with **bold** in the transactions section. The one most worth a yes or no: should `Idempotency-Key` be **required** on financial writes? It's optional today.
-3. Try `GET /api/v1/financial-overview` and `POST /api/v1/cash-flow/forecast`. The Phase 4 and 5 decisions explain each figure. Most worth a yes or no: the shortfall default (below the safety buffer) and income counting only when HIGH confidence. Next up: Phase 6 (scenarios).
+3. Try `GET /api/v1/financial-overview` and `POST /api/v1/cash-flow/forecast`. The Phase 4 and 5 decisions explain each figure. Most worth a yes or no: the shortfall default (below the safety buffer) and income counting only when HIGH confidence. Next up: Phase 7 (affordability and resilience).
 
 **Phase 2 test coverage map (2.6.x):**
 
@@ -126,6 +126,20 @@ Nothing is left on a branch.
 | 5.5.5 Implement insufficient-data handling (+ allowance API) | ✅ | d0ec1b4 | |
 | 5.6.1–5.6.4 Forecast generation service, endpoint, history, detail | ✅ (earlier) | 0c0896e, 462b84d | delivered with 5.3.9 / 5.3.10 |
 | 5.6.5 Add forecast integration tests | ✅ | f3f6fa1 | |
+| 6.1.1 Create the scenario module | ✅ | c27b5e7 | |
+| 6.1.2 Define scenario event types | ✅ | 806c49c | |
+| 6.1.3 Implement scenario creation | ✅ | 91720f3 | |
+| 6.1.4-6.1.5 Implement scenario listing and retrieval | ✅ | 55bbb1f | |
+| 6.1.6-6.1.7 Implement scenario updates and deletion | ✅ | f7a8510 | |
+| 6.2.1-6.2.4 Implement scenario events in the engine | ✅ | 29dacb9 | |
+| 6.2.5 Implement scenario input validation | ✅ | 335b549 | |
+| 6.2.6-6.2.8 Scenario balances, shortfalls and comparison | ✅ | 451cc77 | |
+| 6.2.9 Persist scenario results | ✅ | a82e9b3 | |
+| 6.3.1 Implement scenario creation endpoint | ✅ | 988ecec | |
+| 6.3.2 Implement scenario simulation endpoint | ✅ | d9d4ba1 | |
+| 6.3.3 Implement scenario comparison endpoint | ✅ | cec1510 | |
+| 6.3.4 Implement scenario history endpoint | ✅ | e01d3f2 | |
+| 6.3.5 Add scenario integration tests | ✅ | 62d9f65 | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -270,6 +284,23 @@ Nothing is left on a branch.
     - unique `(user_id, version)`
     - `forecast_points.estimated_inflow` (CHECK ≤ projected inflow)
     - snapshot immutability triggers.
+- **Scenarios (Phase 6):**
+  - **Isolation:** a scenario is calculated in memory on an immutable snapshot, with the same forecast engine and the same (default, conservative) assumptions as the baseline; only the hypothetical events differ. Scenario data lives only in the scenario tables. A test runs every scenario operation and checks transactions, journal lines, balances, expected income and commitments are unchanged.
+  - **Event types** (spec §17.2):
+    - ONE_TIME_EXPENSE: always counts.
+    - ONE_TIME_INCOME: treated as certain, because it's the user's own hypothesis.
+    - INCOME_DELAY: must name an expected-income record due in the forecast, as the spec requires.
+    - RECURRING_EXPENSE_CHANGE: with a `commitmentId` it changes that bill from `effectiveDate`. Without one, it adds a new recurring bill; that's how I implemented Task 6.2.4's "additional commitment", since the spec has no separate type.
+    - SAVINGS_ADJUSTMENT: a recurring contribution.
+    - **Not supported:** "reduced spending by %", because forecasts don't predict everyday spending yet. INCOME_CHANGE, EXPENSE_CHANGE and DEBT_PAYMENT exist in the DB enum but aren't accepted.
+  - **Results:**
+    - Simulated from the snapshot's own day, so they're reproducible.
+    - Each stores the snapshot, horizon, engine version, the exact events and assumptions used, both daily series, risk dates, and "affected commitments": real bills due on days the scenario goes negative where the baseline didn't.
+    - Editing a scenario's events keeps old results (they name their events). Recalculating with `refreshSnapshot` points the scenario at a new snapshot, and old results keep the old one.
+  - Saving (`POST /scenarios`) also calculates. If the events can't be simulated (past or out-of-horizon dates, foreign ids) it returns 422 and nothing is kept.
+  - `POST /scenarios/simulate` keeps an unsaved scenario row for traceability (not listed). These rows will accumulate; a clean-up job could prune old unsaved ones later.
+  - **Compare** only works on the same snapshot and horizon; otherwise 422 `SCENARIO_BASELINE_MISMATCH` naming what differs, one of the two options the spec allows.
+  - Schema additions: `scenarios.horizon_days` (CHECK 7/14/30/60/90) and `scenario_events.position` (unique per scenario), because results refer to events by their order.
   - **Known gap:** `tsc` over the whole project (tests included) reports two old type errors in `commitments.api.int-spec.ts` and `conversations.int-spec.ts`. The build and Vitest are unaffected; not fixed, to stay in scope.
 
 ## Task log
