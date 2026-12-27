@@ -22,7 +22,8 @@ import {
 } from './domain/scenario-simulation.js';
 import { scenarioProblems } from './domain/scenario-validation.js';
 import { toScenarioEventView } from './scenario.view.js';
-import { scenarioInvalid } from './scenarios.service.js';
+import type { CreateScenarioDto } from './dto/create-scenario.dto.js';
+import { scenarioInvalid, ScenariosService } from './scenarios.service.js';
 
 type ScenarioWithEvents = Prisma.ScenarioGetPayload<{
   include: { events: true };
@@ -35,7 +36,29 @@ type ScenarioWithEvents = Prisma.ScenarioGetPayload<{
  */
 @Injectable()
 export class ScenarioSimulationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly scenarios: ScenariosService,
+  ) {}
+
+  /**
+   * Creates and calculates a scenario; if it cannot be simulated, nothing
+   * is kept and the validation error is returned.
+   */
+  async createCalculated(
+    userId: string,
+    body: CreateScenarioDto,
+    isSaved: boolean,
+  ) {
+    const created = await this.scenarios.create(userId, body, isSaved);
+    try {
+      await this.calculate(created);
+    } catch (error) {
+      await this.scenarios.remove(userId, created.id);
+      throw error;
+    }
+    return this.scenarios.get(userId, created.id);
+  }
 
   async calculate(scenario: ScenarioWithEvents, now = new Date()) {
     const snapshot = await this.prisma.financialSnapshot.findUniqueOrThrow({

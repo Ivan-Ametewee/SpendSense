@@ -41,7 +41,7 @@ export class ScenariosController {
     @CurrentUserId() userId: string,
     @Body() body: CreateScenarioDto,
   ) {
-    const scenario = await this.createCalculated(userId, body, true);
+    const scenario = await this.simulation.createCalculated(userId, body, true);
     return ok(toScenarioWithResultView(scenario));
   }
 
@@ -55,7 +55,11 @@ export class ScenariosController {
     @CurrentUserId() userId: string,
     @Body() body: CreateScenarioDto,
   ) {
-    const scenario = await this.createCalculated(userId, body, false);
+    const scenario = await this.simulation.createCalculated(
+      userId,
+      body,
+      false,
+    );
     return ok(
       toScenarioResultView(scenario.id, scenario.results[0], { points: true }),
     );
@@ -78,25 +82,6 @@ export class ScenariosController {
         difference: x.difference.toString(),
       })),
     });
-  }
-
-  /**
-   * Creates and calculates a scenario; if it cannot be simulated, nothing
-   * is kept and the validation error is returned.
-   */
-  private async createCalculated(
-    userId: string,
-    body: CreateScenarioDto,
-    isSaved: boolean,
-  ) {
-    const created = await this.scenarios.create(userId, body, isSaved);
-    try {
-      await this.simulation.calculate(created);
-    } catch (error) {
-      await this.scenarios.remove(userId, created.id);
-      throw error;
-    }
-    return this.scenarios.get(userId, created.id);
   }
 
   /** Saved scenarios (§17.4). */

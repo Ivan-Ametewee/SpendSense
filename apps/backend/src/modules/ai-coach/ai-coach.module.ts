@@ -1,6 +1,23 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AffordabilityModule } from '../affordability/affordability.module.js';
+import { AffordabilityService } from '../affordability/affordability.service.js';
+import { ForecastService } from '../forecasting/forecast.service.js';
+import { ForecastingModule } from '../forecasting/forecasting.module.js';
+import { FinancialOverviewService } from '../overview/financial-overview.service.js';
+import { OverviewModule } from '../overview/overview.module.js';
+import { ScenarioSimulationService } from '../scenarios/scenario-simulation.service.js';
+import { ScenariosModule } from '../scenarios/scenarios.module.js';
 import { IntentClassifierService } from './application/intent-classifier.service.js';
+import {
+  affordabilityTool,
+  cashFlowForecastTool,
+  financialOverviewTool,
+  scenarioSimulationTool,
+  spendingAnalysisTool,
+} from './application/tools/financial-tools.js';
+import { ToolExecutorService } from './application/tools/tool-executor.service.js';
+import { ToolRegistry } from './application/tools/tool-registry.js';
 import { AI_MODEL_PROVIDER } from './domain/ai-model.js';
 import { aiConfig } from './infrastructure/ai.config.js';
 import { OpenRouterProvider } from './infrastructure/openrouter.provider.js';
@@ -10,6 +27,12 @@ import { OpenRouterProvider } from './infrastructure/openrouter.provider.js';
  * explains results; every figure comes from the deterministic services.
  */
 @Module({
+  imports: [
+    OverviewModule,
+    ForecastingModule,
+    AffordabilityModule,
+    ScenariosModule,
+  ],
   providers: [
     {
       provide: AI_MODEL_PROVIDER,
@@ -18,7 +41,31 @@ import { OpenRouterProvider } from './infrastructure/openrouter.provider.js';
         new OpenRouterProvider(aiConfig(config)),
     },
     IntentClassifierService,
+    {
+      // Tasks 8.3.2-8.3.6: the only operations the coach can trigger.
+      provide: ToolRegistry,
+      inject: [
+        FinancialOverviewService,
+        ForecastService,
+        AffordabilityService,
+        ScenarioSimulationService,
+      ],
+      useFactory: (
+        overview: FinancialOverviewService,
+        forecasts: ForecastService,
+        affordability: AffordabilityService,
+        simulation: ScenarioSimulationService,
+      ) =>
+        new ToolRegistry([
+          financialOverviewTool(overview),
+          spendingAnalysisTool(overview),
+          cashFlowForecastTool(forecasts),
+          affordabilityTool(affordability),
+          scenarioSimulationTool(simulation),
+        ]),
+    },
+    ToolExecutorService,
   ],
-  exports: [AI_MODEL_PROVIDER, IntentClassifierService],
+  exports: [AI_MODEL_PROVIDER, IntentClassifierService, ToolExecutorService],
 })
 export class AiCoachModule {}

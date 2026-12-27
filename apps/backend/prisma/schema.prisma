@@ -200,6 +200,8 @@ enum AuditAction {
   LOGIN
   LOGOUT
   SETTINGS_CHANGE
+  /// The AI coach ran a registered financial tool for the user.
+  AI_TOOL_CALL
 }
 
 // ---------------------------------------------------------------------------
