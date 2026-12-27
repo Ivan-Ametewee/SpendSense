@@ -26,9 +26,10 @@
 - **Plan tab (12.2):** the 30-day forecast as a dashed chart, an On track / Needs attention card, a daily spending guideline, and confirmed vs expected income. It also lists the assumptions in words and keeps earlier forecasts.
 - **What-if (12.3):** try spending, extra income or a late payment against the next 30 days. You see the effect in words and on a chart, and can save, reopen or delete what-ifs. Nothing is recorded.
 - **Affordability and resilience (12.4):** "Can I afford it?" checks a purchase. "How prepared am I?" shows bills, savings, income certainty, debt and the 90-day outlook in plain words, each with how it is worked out.
-- **Checks:** 229 Flutter tests; `flutter analyze` clean; the debug APK builds.
+- **Coach tab (13):** ask questions, see the answer with its supporting figures (marked Projected, Estimated or What if) and a link to the forecast, what-if or check behind it. Follow-up suggestions, history, delete, and a clear "Not sent. Try again" when the AI is down. Live answers still need the OpenRouter key.
+- **Checks:** 239 Flutter tests; `flutter analyze` clean; the debug APK builds.
 - **What broke:** nothing is left broken. Test-only snags (lazy lists, finders) were fixed along the way.
-- **☕ Where to start:** still question 3 (try the app on your phone). Next up: Phase 13, the AI coach (Flutter). The screens can be built and tested with fakes; live answers still need the OpenRouter key.
+- **☕ Where to start:** still question 3 (try the app on your phone). Next up: Phase 14.
 
 **Update, 27 Dec (Phases 9 and 10):**
 - **Phase 9, notifications:** `GET /notifications` (status filter, cursor paging), `GET /notifications/:id`, `POST …/read`, `POST …/dismiss`, and `GET/PATCH /notifications/preferences` (per-kind switches, quiet hours, bill reminder lead time, DAILY/WEEKLY repeats).
@@ -217,6 +218,7 @@ Nothing is left on a branch.
 | 12.2.1-12.2.12 Forecast (Plan tab) | ✅ | c6aa548 | + fl_chart |
 | 12.3.1-12.3.11 What-if | ✅ | 0c79d97 | |
 | 12.4.1-12.4.8 Affordability, resilience | ✅ | ed05566 | |
+| 13.1.1-13.2.5 AI coach | ✅ | 6f2c703 | fixed a dialog that popped the page |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -440,6 +442,9 @@ Nothing is left on a branch.
   - A saved what-if reopens recalculated against today's records, not the stored result.
   - The Plan tab's tools card holds the three tools, so the forecast stays the screen's main content.
   - Resilience never reads as a score: each indicator is a plain status with its formula. "Needs attention" uses amber, not red (UI skill §1.4).
+  - Coach: the API answers in one piece (no streaming), so a "Checking your numbers…" bubble stands in for 13.1.11. The coach's words and the verified figures are shown separately. Figures come only from the server's `supportingFacts`, never parsed from the AI's text.
+  - Coach: a failed question stays in the chat marked "Not sent", and retrying resends the same text. Nothing is sent twice automatically.
+  - Bubbles size themselves with a LayoutBuilder, not MediaQuery. (Test MediaQuery has no size, which hid every message.)
   - Debts: "the money moved just now" is off by default, so an older debt doesn't change today's balances. Interest and fee splits on repayments aren't asked for yet; the whole amount counts against the principal.
 
 ## Task log
