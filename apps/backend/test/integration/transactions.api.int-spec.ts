@@ -642,6 +642,24 @@ describe('Reversal and correction', () => {
       description: 'Reversal: Recorded twice',
     });
     expect(reversal.accounting.reversalOfTransactionId).toBe(original.id);
+
+    // The list links both rows, so clients can show the reversal as money back.
+    const listed = (
+      await as(me, http().get('/api/v1/transactions')).expect(200)
+    ).body.data as {
+      id: string;
+      reversedByTransactionId: string | null;
+      reversalOfTransactionId: string | null;
+    }[];
+    const byId = new Map(listed.map((t) => [t.id, t]));
+    expect(byId.get(original.id)).toMatchObject({
+      reversedByTransactionId: res.body.data.reversalTransactionId,
+      reversalOfTransactionId: null,
+    });
+    expect(byId.get(res.body.data.reversalTransactionId)).toMatchObject({
+      reversedByTransactionId: null,
+      reversalOfTransactionId: original.id,
+    });
   });
 
   it('reverses a transfer', async () => {

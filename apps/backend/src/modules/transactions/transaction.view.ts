@@ -16,10 +16,19 @@ export interface TransactionView {
   transferGroupId: string | null;
   transactionDate: Date;
   createdAt: Date;
+  /** Set on an original that was reversed: the reversing transaction. */
+  reversedByTransactionId: string | null;
+  /**
+   * Set on a reversal: the transaction it cancels. A reversal has the
+   * original's type, so clients need this to show it as money back.
+   */
+  reversalOfTransactionId: string | null;
 }
 
 export function toTransactionView(
-  t: Prisma.TransactionGetPayload<object>,
+  t: Prisma.TransactionGetPayload<object> & {
+    reversalOf?: { id: string } | null;
+  },
 ): TransactionView {
   return {
     id: t.id,
@@ -35,5 +44,7 @@ export function toTransactionView(
     transferGroupId: t.transferGroupId,
     transactionDate: t.transactionDate,
     createdAt: t.createdAt,
+    reversedByTransactionId: t.reversedById,
+    reversalOfTransactionId: t.reversalOf?.id ?? null,
   };
 }

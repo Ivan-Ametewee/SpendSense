@@ -462,6 +462,7 @@ export class TransactionsService {
       },
       orderBy: [{ transactionDate: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      include: { reversalOf: { select: { id: true } } },
     });
     const page = toPage(rows, limit, (t) => ({
       at: t.transactionDate,
