@@ -741,6 +741,9 @@ model Scenario {
 
   currency String @db.VarChar(3)
 
+  /// Forecast horizon the scenario is simulated over (7, 14, 30, 60, 90).
+  horizonDays Int @default(30) @map("horizon_days")
+
   isSaved Boolean @default(false) @map("is_saved")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
