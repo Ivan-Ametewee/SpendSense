@@ -1,3 +1,4 @@
+import { moneyText } from '../../../common/money/money-text.js';
 import { formatDateOnly } from '../../../common/validation/date-only.js';
 import type { ForecastAssumptions } from '../../forecasting/domain/forecast-assumptions.js';
 import { calculateForecast } from '../../forecasting/domain/forecast-engine.js';
@@ -93,11 +94,7 @@ export function compareWithBaseline(
   };
 }
 
-const money = (minor: bigint, currency: string) => {
-  const sign = minor < 0n ? '-' : '';
-  const abs = minor < 0n ? -minor : minor;
-  return `${sign}${currency} ${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`;
-};
+const money = moneyText;
 
 /** Plain-language assumptions behind a result (spec §17.1). */
 export function scenarioAssumptions(
