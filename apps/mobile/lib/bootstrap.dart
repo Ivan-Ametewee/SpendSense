@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app/app.dart';
 import 'core/config/app_config.dart';
 import 'core/network/network_providers.dart';
+import 'core/security/secure_storage.dart';
 import 'features/authentication/data/supabase_auth_repository.dart';
 import 'features/authentication/presentation/providers/auth_providers.dart';
 
@@ -21,6 +22,9 @@ Future<void> bootstrap() async {
   await Supabase.initialize(
     url: config.supabaseUrl,
     publishableKey: config.supabaseAnonKey,
+    authOptions: FlutterAuthClientOptions(
+      localStorage: SecureSessionStorage(const FlutterSecretStore()),
+    ),
   );
   final auth = Supabase.instance.client.auth;
   runApp(
