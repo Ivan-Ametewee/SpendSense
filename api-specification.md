@@ -2072,6 +2072,19 @@ The server must process operations independently so one invalid operation does n
 
 The response must identify every operation's outcome.
 
+Supported operation types: `CREATE_TRANSACTION` (payload as in §8.1). `idempotencyKey` defaults to `operationId`, so retrying a push applies each operation once and returns the same `serverEntityId`. At most 100 operations per push; the response is always 200 when the request itself is valid.
+
+Each result's `status` is one of:
+
+| Status | Meaning | Client action |
+|---|---|---|
+| `SYNCED` | Applied (or already applied) | Remove from the queue |
+| `CONFLICT` | The server's records no longer match what the device knew (account archived or missing, category missing, operation id reused with different details); `error` says which | Ask the user |
+| `FAILED` | The operation itself is invalid; `error.details` lists fields | Ask the user; retrying won't help |
+| `RETRY` | Couldn't be processed now | Keep and send again later |
+
+`summary` also counts `retry`.
+
 ## 22.2 Download server changes
 
 ```http
