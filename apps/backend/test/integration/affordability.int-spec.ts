@@ -1,0 +1,140 @@
+import request from 'supertest';
+import { AffordabilityService } from '../../src/modules/affordability/affordability.service.js';
+import { createApiApp } from './api-app.js';
+
+let ctx: Awaited<ReturnType<typeof createApiApp>>;
+beforeAll(async () => {
+  ctx = await createApiApp();
+});
+afterAll(() => ctx.close());
+
+const http = () => request(ctx.app.getHttpServer());
+type User = Awaited<ReturnType<typeof ctx.newUser>>;
+const as = (u: User, r: request.Test) =>
+  r.set('Authorization', `Bearer ${u.token}`);
+const DAY = 86_400_000;
+const day = (offset: number) =>
+  new Date(Math.floor(Date.now() / DAY) * DAY + offset * DAY)
+    .toISOString()
+    .slice(0, 10);
+
+/** 250000 in MoMo; "Monthly Rent" 100000 on day 13; salary 300000 (HIGH) on day 20. */
+async function household(opening = '250000') {
+  const me = await ctx.newUser();
+  await as(me, http().post('/api/v1/users/me')).send({}).expect(201);
+  const post = (path: string, body: object) =>
+    as(me, http().post(path))
+      .send(body)
+      .then((r) => {
+        if (r.status !== 201 && r.status !== 200) {
+          throw new Error(`${path}: ${r.status} ${JSON.stringify(r.body)}`);
+        }
+        return r.body.data;
+      });
+  if (opening !== 'none') {
+    await post('/api/v1/accounts', {
+      name: 'MoMo',
+      accountType: 'MOBILE_MONEY',
+      currency: 'GHS',
+      openingBalance: opening,
+    });
+  }
+  await post('/api/v1/commitments', {
+    name: 'Monthly Rent',
+    amount: '100000',
+    currency: 'GHS',
+    frequency: 'ONE_TIME',
+    nextDueDate: day(13),
+  });
+  await post('/api/v1/expected-income', {
+    amount: '300000',
+    currency: 'GHS',
+    expectedDate: day(20),
+    confidence: 'HIGH',
+  });
+  return { me, post };
+}
+
+const assess = (userId: string, body: object) =>
+  ctx.app
+    .get(AffordabilityService)
+    .assess(userId, { purchaseAmount: '80000', ...body });
+
+describe('Affordability baseline and persistence (Tasks 7.1.3, 7.1.8)', () => {
+  it('assesses on a stored snapshot and keeps the evidence', async () => {
+    const { me } = await household();
+    const txBefore = await ctx.prisma.transaction.count({
+      where: { userId: me.id },
+    });
+    const a = await assess(me.id, {
+      purchaseDate: day(1),
+      description: 'New smartphone',
+    });
+    expect(a).toMatchObject({
+      userId: me.id,
+      snapshotId: expect.any(String),
+      purchaseAmount: 80000n,
+      currency: 'GHS',
+      projectedPostPurchaseBalance: 170000n,
+      lowestProjectedBalance: 70000n,
+      safetyBuffer: 0n,
+      status: 'POSSIBLE_WITH_CAUTION',
+    });
+    expect(a.assessmentData).toMatchObject({
+      description: 'New smartphone',
+      purchaseDate: day(1),
+      horizonDays: 30,
+      currentAvailableFunds: '250000',
+      baselineLowestBalance: '150000',
+      nextCriticalObligation: {
+        name: 'Monthly Rent',
+        amount: '100000',
+        dueDate: day(13),
+        type: 'COMMITMENT',
+      },
+      uncoveredObligations: [],
+    });
+    const snapshot = await ctx.prisma.financialSnapshot.findUniqueOrThrow({
+      where: { id: a.snapshotId! },
+    });
+    expect(snapshot.userId).toBe(me.id);
+    expect(
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+    ).toBe(txBefore);
+  });
+
+  it('covers the four outcomes', async () => {
+    const { me } = await household();
+    expect((await assess(me.id, { purchaseAmount: '10000' })).status).toBe(
+      'COMFORTABLE',
+    );
+    const risky = await assess(me.id, { purchaseAmount: '200000' });
+    expect(risky.status).toBe('NOT_RECOMMENDED');
+    expect(
+      (risky.assessmentData as { uncoveredObligations: { name: string }[] })
+        .uncoveredObligations,
+    ).toMatchObject([{ name: 'Monthly Rent' }]);
+    const empty = await household('none');
+    expect((await assess(empty.me.id, {})).status).toBe(
+      'INSUFFICIENT_INFORMATION',
+    );
+  });
+
+  it('rejects purchases outside the horizon or in another currency', async () => {
+    const { me } = await household();
+    await expect(
+      assess(me.id, { purchaseDate: day(-1) }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      assess(me.id, { purchaseDate: day(7), horizonDays: 7 }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(assess(me.id, { currency: 'USD' })).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(
+      await ctx.prisma.affordabilityAssessment.count({
+        where: { userId: me.id },
+      }),
+    ).toBe(0);
+  });
+});

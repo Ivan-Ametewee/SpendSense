@@ -130,6 +130,13 @@ enum DebtStatus {
   CANCELLED
 }
 
+enum AffordabilityStatus {
+  COMFORTABLE
+  POSSIBLE_WITH_CAUTION
+  NOT_RECOMMENDED
+  INSUFFICIENT_INFORMATION
+}
+
 enum ScenarioEventType {
   ONE_TIME_INCOME
   ONE_TIME_EXPENSE
@@ -224,6 +231,7 @@ model User {
   scenarios          Scenario[]
   snapshots          FinancialSnapshot[]
   forecasts          Forecast[]
+  affordability      AffordabilityAssessment[]
   conversations      Conversation[]
   notifications      Notification[]
   auditLogs          AuditLog[]
@@ -839,11 +847,12 @@ model FinancialSnapshot {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  user      User              @relation(fields: [userId], references: [id])
-  accounts  SnapshotAccount[]
-  events    SnapshotEvent[]
-  scenarios Scenario[]
-  forecasts Forecast[]
+  user          User                      @relation(fields: [userId], references: [id])
+  accounts      SnapshotAccount[]
+  events        SnapshotEvent[]
+  scenarios     Scenario[]
+  forecasts     Forecast[]
+  affordability AffordabilityAssessment[]
 
   @@index([userId, snapshotDate])
   @@map("financial_snapshots")
@@ -968,6 +977,36 @@ model ForecastPoint {
 
 /// An AI coach chat thread. Never store API keys, auth tokens or
 /// unnecessary sensitive financial details in conversations.
+/// A purchase assessed against a snapshot. Immutable once calculated.
+model AffordabilityAssessment {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  /// Snapshot the assessment was calculated from (null: no snapshot).
+  snapshotId String? @map("snapshot_id") @db.Uuid
+
+  purchaseAmount BigInt @map("purchase_amount")
+  currency       String @db.VarChar(3)
+
+  projectedPostPurchaseBalance BigInt @map("projected_post_purchase_balance")
+  safetyBuffer                 BigInt @map("safety_buffer")
+  lowestProjectedBalance       BigInt @map("lowest_projected_balance")
+
+  status AffordabilityStatus
+
+  /// Supporting evidence: obligations, assumptions, explanations, dates.
+  assessmentData Json @map("assessment_data")
+
+  calculatedAt DateTime @default(now()) @map("calculated_at") @db.Timestamptz(3)
+
+  user     User               @relation(fields: [userId], references: [id])
+  snapshot FinancialSnapshot? @relation(fields: [snapshotId], references: [id])
+
+  @@index([userId, calculatedAt])
+  @@index([snapshotId])
+  @@map("affordability_assessments")
+}
+
 model Conversation {
   id     String @id @default(uuid()) @db.Uuid
   userId String @map("user_id") @db.Uuid
