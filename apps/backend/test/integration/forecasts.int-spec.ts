@@ -365,3 +365,73 @@ describe('Delayed income assumptions (Task 5.4.4)', () => {
       .expect(400);
   });
 });
+
+describe('Forecast isolation (Task 5.6.5)', () => {
+  it('users never see or use each other’s data or forecasts', async () => {
+    const a = await household();
+    const b = await household();
+    const fa = (
+      await as(a.me, http().post('/api/v1/cash-flow/forecast'))
+        .send({})
+        .expect(201)
+    ).body.data;
+    // b's data is identical but separate: b's forecast doesn't include a's money twice.
+    const fb = (
+      await as(b.me, http().post('/api/v1/cash-flow/forecast'))
+        .send({})
+        .expect(201)
+    ).body.data;
+    expect([fa.startingBalance, fb.startingBalance]).toEqual([
+      '250000',
+      '250000',
+    ]);
+    expect(fb.version).toBe(1);
+    const historyB = (
+      await as(b.me, http().get('/api/v1/cash-flow/forecast/history')).expect(
+        200,
+      )
+    ).body.data;
+    expect(historyB.map((f: { forecastId: string }) => f.forecastId)).toEqual([
+      fb.forecastId,
+    ]);
+    await as(
+      b.me,
+      http().get(`/api/v1/cash-flow/forecast/${fa.forecastId}`),
+    ).expect(404);
+    const latestB = (
+      await as(b.me, http().get('/api/v1/cash-flow/forecast/latest')).expect(
+        200,
+      )
+    ).body.data;
+    expect(latestB.forecastId).toBe(fb.forecastId);
+  });
+
+  it('a forecast in another currency uses none of the GHS records', async () => {
+    const { me } = await household();
+    const usd = (
+      await as(me, http().post('/api/v1/cash-flow/forecast'))
+        .send({ currency: 'USD' })
+        .expect(201)
+    ).body.data;
+    expect(usd).toMatchObject({
+      currency: 'USD',
+      startingBalance: '0',
+      lowestProjectedBalance: '0',
+    });
+    expect(
+      usd.points.every(
+        (p: { projectedInflow: string; projectedOutflow: string }) =>
+          p.projectedInflow === '0' && p.projectedOutflow === '0',
+      ),
+    ).toBe(true);
+    const snapshot = await ctx.prisma.financialSnapshot.findUniqueOrThrow({
+      where: { id: usd.snapshotId },
+      include: { accounts: true, events: true },
+    });
+    expect([snapshot.currency, snapshot.accounts, snapshot.events]).toEqual([
+      'USD',
+      [],
+      [],
+    ]);
+  });
+});
