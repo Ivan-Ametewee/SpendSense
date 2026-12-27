@@ -7,11 +7,28 @@
 1. **OpenRouter key, so the coach can talk to a real model (Phase 8).** Put `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in `apps/backend/.env`. Pick a model that supports JSON output; any current OpenRouter chat model with "JSON mode" works. Until then, `POST /ai-coach/chat` returns 503 "The financial coach is not set up yet." Everything else in Phase 8 is tested with a fake model. Privacy note: the coach sends your question, recent turns, and a short list of figures (balances, bill names, projected balances) to OpenRouter and the model provider. It never sends account numbers or the full ledger. Say if that's not OK.
 2. **Upstash Redis URL (Phase 9.2 background jobs).** Create a free Upstash Redis database and put its `rediss://…` URL in `apps/backend/.env` as `REDIS_URL`. Until then 9.2.1–9.2.4 and 9.2.6 (queue, scheduled jobs, failed-job handling) wait. The alerts themselves (9.3) are built and can already be run directly.
 3. **Try the app on your phone (5 minutes); this checks real sign-in, which tests can't.** From `apps/mobile`, with the backend running (`npm run start:dev` in `apps/backend`) and the phone on USB: `adb reverse tcp:3000 tcp:3000`, then `flutter run --dart-define-from-file=config/dev.json`. Register with your real email, open the confirmation link, sign in, and go through the four setup steps. `config/dev.json` is gitignored; I filled it from the backend `.env` with only the Supabase URL and the public publishable key. If the confirmation link opens a "localhost" page, set **Site URL** in Supabase → Authentication → URL Configuration; the account is confirmed either way.
+4. **Deployment (16.4): your choices are needed before I can start.** Everything up to 16.3 is done. 16.4 needs accounts and decisions only you can make:
+   - **Where the backend runs:** any Node 24 host that runs `npm run build` and then `node dist/main.js`, for example Render, Railway or Fly.io. Say which, and I'll write its config.
+   - **Production database:** a second Supabase project (recommended; keeps test data out), or this one.
+   - **Production Redis:** a second Upstash database, or the same one.
+   - **Android release signing:** create a keystore (I'll give you the one command) and keep it safe. Losing it means you can't update the app.
+   - The production `.env` values go into the host's secret settings, never into git.
 
 - ~~Two leftover test users~~: you approved, and I deleted exactly those two (2026-12-27). The full run after that ended with "db: clean".
 - ~~Task 1.2.24 reset check~~: approved and done (2026-12-26). `npm run db:verify-migrations` creates a throwaway database, runs `prisma migrate reset` twice plus `migrate status`, checks that every app table has RLS, then drops it. All 28 migrations rebuilt cleanly both times. Your dev database was never reset. Note: when Claude runs it, Prisma asks for your consent each time; when you run it yourself, it just runs.
 
 ## Morning summary
+
+**Update, 27 Dec (Phases 15 and 16, documentation and quality: all done up to deployment):**
+- **API docs (15.1):** the server serves interactive docs at `/docs` (JSON at `/docs-json`). Every route is tagged, with its auth, request fields and query parameters (taken from the DTOs), the success, paged or error formats, and common errors. Turn them off with `API_DOCS=false`.
+- **End-to-end journey (15.2):** one test goes from sign-in through accounts, income (recorded once under a retried key), an expense, a transfer, a forecast, a what-if and a coach answer. It then checks that a second user can't see or change any of it.
+- **Database ownership (16.1.5), the one real gap:** only the API stopped one user's record pointing at another user's (`database-schema.md` §18 asks for it before production). Now Postgres refuses it too, on all 20 such links (migration `20261227160000_cross_table_ownership`).
+- **Reliability (16.3):** new tests cover five identical requests at once (recorded once), a write that fails halfway (nothing left behind; the retry works), the AI being down (503; money features still work) and Redis being down (readiness fails; money can still be recorded). The backup and restore runbook is in `docs/operations/backup-and-recovery.md`.
+- **Mobile (16.2):** loading-state tests added for five screens.
+- **Checks:** 491 unit and 681 integration tests (50 files, about an hour) pass; lint, format and build are clean; there is no Prisma drift. Flutter: 262 tests pass, and `flutter analyze` is clean.
+- **Coverage:** best of unit and integration per file. Accounting 98% lines, forecasting 100%, scenarios 98%, transactions 99%, AI coach 94%.
+- **What broke:** nothing is left broken.
+- **☕ Where to start:** question 4 (deployment choices). Questions 1–3 still stand.
 
 **Update, 27 Dec (Phase 11, the app's money screens: all done):**
 - **Accounts (11.1):** list, add, rename, archive and restore, under More.
@@ -223,6 +240,12 @@ Nothing is left on a branch.
 | 14.3.4-14.3.5 server sync push | ✅ | 6ff3758 | 11 integration tests |
 | 14.1.1-14.1.7 local DB (Drift) | ✅ | c644c09 | |
 | 14.2.1-14.3.11 offline entry + sync | ✅ | 13f9e4e | |
+| 15.1.1-15.1.8 OpenAPI docs | ✅ | 5c24b6f | /docs, /docs-json |
+| 15.2.1-15.2.9 end-to-end journey | ✅ | 1b708c2 | 9 tests |
+| 16.3.1-16.3.9 security, reliability | ✅ | c93aff4 | + backup runbook |
+| 16.2.1-16.2.10 mobile quality | ✅ | c292717 | + 5 loading tests |
+| 16.1.1-16.1.9 backend quality | ✅ | 1780318 | + DB ownership triggers |
+| 16.4 deployment | ⏸ | | needs your choices (question 4) |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -457,6 +480,11 @@ Nothing is left on a branch.
   - Changed Drift schema v1 in place (user ids, a key-value table) since no installs exist yet. From the first install on, every change needs a version bump plus an onUpgrade step.
   - The generated `app_database.g.dart` is committed, so builds don't need `build_runner`. After changing tables, run `dart run build_runner build`.
   - Debts: "the money moved just now" is off by default, so an older debt doesn't change today's balances. Interest and fee splits on repayments aren't asked for yet; the whole amount counts against the principal.
+- **Phases 15-16:**
+  - OpenAPI: request DTOs come from the swagger CLI plugin, which also reads the `*.query.ts` files and `PaginationQuery`. Tags, auth, formats and errors are added for every route in one place. Each route's exact `data` shape is in api-specification.md, not in about 90 hand-written response classes.
+  - Database ownership uses triggers, not composite foreign keys. Composite keys would need `UNIQUE (id, user_id)` indexes that Prisma would see as drift and try to drop. The ledger guards already work this way.
+  - AI provider down: chat answers 503 and keeps the user's question; no reply is invented. The app shows "Not sent. Try again".
+  - Backups: no restore drill yet (no PostgreSQL client tools here, and no scratch database). A data-only restore into a migrated schema is refused by the ledger guards, by design. Restore whole dumps into a fresh database.
 
 ## Task log
 
