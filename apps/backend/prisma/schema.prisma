@@ -1131,6 +1131,12 @@ model NotificationPreference {
   quietHoursStart   String  @default("22:00") @map("quiet_hours_start") @db.VarChar(5)
   quietHoursEnd     String  @default("07:00") @map("quiet_hours_end") @db.VarChar(5)
 
+  /// Days before a bill is due to remind about it (0-14).
+  billReminderDays Int    @default(3) @map("bill_reminder_days")
+  /// How often an ongoing problem (shortfall, late income, low funds) is
+  /// repeated: DAILY or WEEKLY.
+  alertFrequency   String @default("WEEKLY") @map("alert_frequency") @db.VarChar(10)
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 

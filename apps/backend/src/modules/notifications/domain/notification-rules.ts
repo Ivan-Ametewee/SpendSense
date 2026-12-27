@@ -9,7 +9,14 @@ export interface NotificationSettings {
   /** "HH:MM" in the user's timezone. */
   quietHoursStart: string;
   quietHoursEnd: string;
+  /** Days before a bill is due to remind about it (0-14). */
+  billReminderDays: number;
+  /** How often an ongoing problem is repeated (Task 9.3.5). */
+  alertFrequency: AlertFrequency;
 }
+
+export const ALERT_FREQUENCIES = ['DAILY', 'WEEKLY'] as const;
+export type AlertFrequency = (typeof ALERT_FREQUENCIES)[number];
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   billsEnabled: true,
@@ -19,6 +26,8 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   quietHoursEnabled: false,
   quietHoursStart: '22:00',
   quietHoursEnd: '07:00',
+  billReminderDays: 3,
+  alertFrequency: 'WEEKLY',
 };
 
 type Switch =

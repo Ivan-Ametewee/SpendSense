@@ -129,6 +129,8 @@ describe('notification preferences (Task 9.1.5)', () => {
       quietHoursEnabled: false,
       quietHoursStart: '22:00',
       quietHoursEnd: '07:00',
+      billReminderDays: 3,
+      alertFrequency: 'WEEKLY',
     });
     const updated = await as(
       me,

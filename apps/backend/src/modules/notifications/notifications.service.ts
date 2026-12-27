@@ -158,6 +158,9 @@ export class NotificationsService {
       quietHoursEnabled: stored.quietHoursEnabled,
       quietHoursStart: stored.quietHoursStart,
       quietHoursEnd: stored.quietHoursEnd,
+      billReminderDays: stored.billReminderDays,
+      alertFrequency:
+        stored.alertFrequency as NotificationSettings['alertFrequency'],
     };
   }
 
@@ -173,6 +176,8 @@ export class NotificationsService {
       quietHoursEnabled: input.quietHoursEnabled,
       quietHoursStart: input.quietHoursStart,
       quietHoursEnd: input.quietHoursEnd,
+      billReminderDays: input.billReminderDays,
+      alertFrequency: input.alertFrequency,
     };
     await this.prisma.notificationPreference.upsert({
       where: { userId },
