@@ -151,3 +151,58 @@ describe('Resilience assessment persistence (Task 7.2.7)', () => {
     expect(history.map((h) => h.id)).toEqual([second.id, first.id]);
   });
 });
+
+describe('Resilience endpoint (Task 7.3.2)', () => {
+  it('returns the spec 19.1 shape with details behind each indicator', async () => {
+    const { me } = await household();
+    const res = await as(me, http().get('/api/v1/resilience')).expect(200);
+    expect(res.body.data).toMatchObject({
+      resilienceId: expect.any(String),
+      currency: 'GHS',
+      indicators: {
+        emergencyFundCoverageMonths: 1,
+        upcomingObligationCoverage: 'NOT_COVERED',
+        incomeReliability: 'HIGH',
+        debtPressure: 'LOW',
+        cashFlowStability: 'AT_RISK',
+      },
+      details: {
+        debtPressure: {
+          status: 'LOW',
+          value: 11.9,
+          formula: expect.any(String),
+          reason: null,
+        },
+      },
+      availableLiquidFunds: '-30000',
+      recommendations: [
+        {
+          indicator: 'upcomingObligationCoverage',
+          message: expect.any(String),
+        },
+        {
+          indicator: 'emergencyFundCoverageMonths',
+          message:
+            'Building additional emergency savings could improve your financial preparedness.',
+        },
+        { indicator: 'cashFlowStability', message: expect.any(String) },
+      ],
+      calculatedAt: expect.any(String),
+    });
+  });
+
+  it('history lists the user’s assessments, newest first', async () => {
+    const { me } = await household();
+    const a = (await as(me, http().get('/api/v1/resilience')).expect(200)).body
+      .data;
+    const b = (await as(me, http().get('/api/v1/resilience')).expect(200)).body
+      .data;
+    const history = (
+      await as(me, http().get('/api/v1/resilience/history?limit=5')).expect(200)
+    ).body.data;
+    expect(
+      history.map((h: { resilienceId: string }) => h.resilienceId),
+    ).toEqual([b.resilienceId, a.resilienceId]);
+    await as(me, http().get('/api/v1/resilience/history?limit=0')).expect(400);
+  });
+});
