@@ -229,3 +229,110 @@ describe('Affordability endpoint (Task 7.3.1)', () => {
     expect(res.body.error.details[0].field).toBe('purchaseDate');
   });
 });
+
+describe('Affordability acceptance (Task 7.3.3)', () => {
+  const assessHttp = (me: User, body: object) =>
+    as(me, http().post('/api/v1/affordability/assess'))
+      .send(body)
+      .expect(201)
+      .then((r) => r.body.data);
+  const figures = (a: Record<string, unknown>) => {
+    const { assessmentId: _a, snapshotId: _s, calculatedAt: _c, ...rest } = a;
+    return rest;
+  };
+
+  it('is deterministic: the same records and request give the same result', async () => {
+    const { me } = await household();
+    const body = { purchaseAmount: '80000', purchaseDate: day(1) };
+    expect(figures(await assessHttp(me, body))).toEqual(
+      figures(await assessHttp(me, body)),
+    );
+  });
+
+  it('distinguishes every outcome over HTTP', async () => {
+    const { me } = await household();
+    const status = async (amount: string) =>
+      (await assessHttp(me, { purchaseAmount: amount })).status;
+    expect(await status('10000')).toBe('COMFORTABLE');
+    expect(await status('80000')).toBe('POSSIBLE_WITH_CAUTION');
+    expect(await status('200000')).toBe('NOT_RECOMMENDED');
+    const empty = await household('none');
+    const none = await assessHttp(empty.me, { purchaseAmount: '100' });
+    expect(none).toMatchObject({
+      status: 'INSUFFICIENT_INFORMATION',
+      explanations: [
+        'Add your cash, bank or Mobile Money accounts so the purchase can be assessed against real balances.',
+      ],
+    });
+  });
+
+  it('respects the safety buffer and explains the breach', async () => {
+    const { me } = await household();
+    await as(me, http().patch('/api/v1/preferences'))
+      .send({ safetyBuffer: '100000' })
+      .expect(200);
+    const a = await assessHttp(me, {
+      purchaseAmount: '80000',
+      purchaseDate: day(1),
+    });
+    expect(a).toMatchObject({
+      status: 'POSSIBLE_WITH_CAUTION',
+      safetyBuffer: '100000',
+      safetyBufferBreached: true,
+    });
+    expect(a.explanations[0]).toBe(
+      `Your balance is projected to dip to GHS 700.00 on ${day(13)}, below your GHS 1000.00 safety buffer.`,
+    );
+  });
+
+  it('names an unpaid debt repayment and explains uncertain income is not counted', async () => {
+    const { me, post } = await household('120000');
+    await post('/api/v1/debts', {
+      name: 'Loan from Ama',
+      type: 'MONEY_OWED',
+      principalAmount: '50000',
+      currency: 'GHS',
+      dueDate: day(3),
+    });
+    await post('/api/v1/expected-income', {
+      amount: '500000',
+      currency: 'GHS',
+      expectedDate: day(2),
+      confidence: 'MEDIUM',
+    });
+    const a = await assessHttp(me, {
+      purchaseAmount: '100000',
+      purchaseDate: day(1),
+    });
+    expect(a.status).toBe('NOT_RECOMMENDED');
+    expect(a.uncoveredObligations).toMatchObject([
+      {
+        name: 'Loan from Ama',
+        amount: '50000',
+        dueDate: day(3),
+        type: 'DEBT_REPAYMENT',
+      },
+      {
+        name: 'Monthly Rent',
+        amount: '100000',
+        dueDate: day(13),
+        type: 'COMMITMENT',
+      },
+    ]);
+    expect(a.explanations).toContain(
+      'Expected income you are not yet sure about is not counted, so the projection is cautious.',
+    );
+  });
+
+  it('changes no real records', async () => {
+    const { me } = await household();
+    const real = async () => [
+      await ctx.prisma.transaction.count({ where: { userId: me.id } }),
+      await ctx.prisma.journalEntry.count({ where: { userId: me.id } }),
+      (await as(me, http().get('/api/v1/accounts')).expect(200)).body.data,
+    ];
+    const before = await real();
+    await assessHttp(me, { purchaseAmount: '200000' });
+    expect(await real()).toEqual(before);
+  });
+});
