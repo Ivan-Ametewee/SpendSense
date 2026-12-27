@@ -208,6 +208,7 @@ export class ExpectedIncomeService {
       where: {
         userId,
         status: query.status,
+        ...(query.open && { AND: [{ status: { in: OPEN_STATUSES } }] }),
         incomeSourceId: query.incomeSourceId,
         expectedDate: start || end ? { gte: start, lte: end } : undefined,
         ...(after && {

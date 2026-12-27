@@ -488,6 +488,27 @@ describe('GET /api/v1/expected-income (Task 3.2.7)', () => {
     expect(new Set(jan)).toEqual(new Set([p.ids.jan, p.ids.jan2]));
   }, 60_000);
 
+  it('lists only open income with open=true', async () => {
+    const p = await plan();
+    await ctx.prisma.expectedIncome.update({
+      where: { id: p.ids.feb },
+      data: { status: 'DELAYED' },
+    });
+    const [a, b] = [p.ids.jan, p.ids.jan2].sort((x, y) => (x < y ? -1 : 1));
+    expect(idsOf(await list(p.me, '?open=true').expect(200))).toEqual([
+      p.ids.dec,
+      a,
+      b,
+      p.ids.feb,
+    ]);
+    expect(
+      idsOf(await list(p.me, '?open=true&status=DELAYED').expect(200)),
+    ).toEqual([p.ids.feb]);
+    expect(
+      idsOf(await list(p.me, '?open=true&status=CANCELLED').expect(200)),
+    ).toEqual([]);
+  }, 60_000);
+
   it('pages without gaps or duplicates', async () => {
     const p = await plan();
     const all = idsOf(await list(p.me).expect(200));
@@ -507,6 +528,7 @@ describe('GET /api/v1/expected-income (Task 3.2.7)', () => {
   it.each([
     '?startDate=2027-02-01&endDate=2027-01-01',
     '?status=LATE',
+    '?open=yes',
     '?startDate=2027-02-30',
   ])('rejects %s (400)', async (q) => {
     const me = await userWithProfile();

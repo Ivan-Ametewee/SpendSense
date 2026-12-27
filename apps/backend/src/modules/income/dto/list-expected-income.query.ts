@@ -1,4 +1,5 @@
-import { IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEnum, IsOptional, IsUUID } from 'class-validator';
 import { PaginationQuery } from '../../../common/http/pagination.js';
 import { IsDateOnly } from '../../../common/validation/date-only.js';
 import { FinancialEventStatus } from '../../../generated/prisma/enums.js';
@@ -8,6 +9,14 @@ export class ListExpectedIncomeQuery extends PaginationQuery {
   @IsOptional()
   @IsEnum(FinancialEventStatus)
   status?: FinancialEventStatus;
+
+  /** Only income still to come: EXPECTED, CONFIRMED or DELAYED. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean({ message: 'open must be true or false.' })
+  open?: boolean;
 
   @IsOptional()
   @IsUUID()

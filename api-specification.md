@@ -858,6 +858,7 @@ Query parameters:
 
 ```text
 status=EXPECTED
+open=true        # only EXPECTED, CONFIRMED or DELAYED
 startDate=2026-12-01
 endDate=2027-01-31
 ```
