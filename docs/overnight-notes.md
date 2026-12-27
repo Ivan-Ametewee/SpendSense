@@ -22,9 +22,11 @@
 - **Savings goals (11.6):** progress cards. Save towards a goal by moving money into a savings account.
 - **Debts (11.6):** split into You owe / Owed to you / Settled. Record repayments, never more than what's left.
 - **Backend, two small additions for the app:** reversal links on listed transactions (`febc607`), plus `?open=true` on `GET /expected-income` (`41626f8`) and on `GET /scheduled-events` (`e58bd10`). Their integration specs pass.
-- **Checks:** 188 Flutter tests; `flutter analyze` clean; the debug APK builds.
+- **Dashboard (12.1):** Home shows the server's overview: available to spend after upcoming bills, money in accounts, this month's income and spending, the next bills and the latest transactions.
+- **Plan tab (12.2):** the 30-day forecast as a dashed chart, an On track / Needs attention card, a daily spending guideline, and confirmed vs expected income. It also lists the assumptions in words and keeps earlier forecasts.
+- **Checks:** 206 Flutter tests; `flutter analyze` clean; the debug APK builds.
 - **What broke:** nothing is left broken. Test-only snags (lazy lists, finders) were fixed along the way.
-- **☕ Where to start:** still question 3 (try the app on your phone). Next up: Phase 12, the dashboard and forecast screens.
+- **☕ Where to start:** still question 3 (try the app on your phone). Next up: the rest of Phase 12.
 
 **Update, 27 Dec (Phases 9 and 10):**
 - **Phase 9, notifications:** `GET /notifications` (status filter, cursor paging), `GET /notifications/:id`, `POST …/read`, `POST …/dismiss`, and `GET/PATCH /notifications/preferences` (per-kind switches, quiet hours, bill reminder lead time, DAILY/WEEKLY repeats).
@@ -209,6 +211,8 @@ Nothing is left on a branch.
 | 11.5.1-11.5.8 Bills (commitments) | ✅ | 45d2968, 5fee4e7 | |
 | 11.6.1-11.6.4 Savings goals | ✅ | efdae75 | |
 | 11.6.5-11.6.9 Debts | ✅ | 2aa2208 | |
+| 12.1.1-12.1.10 Dashboard | ✅ | ab78ec2 | |
+| 12.2.1-12.2.12 Forecast (Plan tab) | ✅ | c6aa548 | + fl_chart |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -423,6 +427,11 @@ Nothing is left on a branch.
   - Bills: the form asks for an Essential switch, not a 4-level priority. The server's default (MEDIUM) applies, and the forecast doesn't need more. Pause, resume and cancel exist in the API but not in the app yet; no task asks for them.
   - A bill, an expected income or a debt is paid in the currency of its own accounts. Only accounts in that currency are offered.
   - A savings contribution is a transfer between two of your accounts (into a savings-type one by default), so your total doesn't change. With only one account the sheet says to add a savings account.
+  - Dashboard figures are shown as the server sends them; the app adds none. Every action that moves money or adds a bill refreshes the overview explicitly. (Making it depend on the accounts list caused refreshes in the middle of builds.)
+  - Widget tests can't reach the network: `testApp` answers 503 to anything not stubbed.
+  - Plan tab: every forecast calculation is stored, so the screen reuses the latest one if it is under an hour old. Recalculate and pull-to-refresh always make a new one. The "Calculated at" time is shown.
+  - The chart uses doubles for drawing positions only; every label and tooltip is the exact figure. Axis labels may be shortened (12.4k), as the UI skill allows.
+  - With no cash, bank or Mobile Money account, the Plan tab asks you to add one instead of showing a forecast built from nothing. (The server reports this via the allowance's INSUFFICIENT_DATA status.)
   - Debts: "the money moved just now" is off by default, so an older debt doesn't change today's balances. Interest and fee splits on repayments aren't asked for yet; the whole amount counts against the principal.
 
 ## Task log
