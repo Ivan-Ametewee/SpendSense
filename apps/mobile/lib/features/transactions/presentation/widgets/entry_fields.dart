@@ -170,3 +170,68 @@ class DateField extends StatelessWidget {
       ? now
       : DateTime(day.year, day.month, day.day, 12);
 }
+
+/// A date that may be left out: "No date" until one is picked, with a
+/// way to clear it again.
+class OptionalDateField extends StatelessWidget {
+  const OptionalDateField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    required this.firstDate,
+    required this.lastDate,
+    this.enabled = true,
+  });
+
+  final String label;
+  final DateTime? value;
+  final ValueChanged<DateTime?> onChanged;
+  final DateTime firstDate;
+  final DateTime lastDate;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = value;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  alignment: Alignment.centerLeft,
+                ),
+                onPressed: !enabled
+                    ? null
+                    : () async {
+                        final now = DateTime.now();
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate:
+                              v ?? (now.isBefore(firstDate) ? firstDate : now),
+                          firstDate: firstDate,
+                          lastDate: lastDate,
+                        );
+                        if (picked != null) onChanged(picked);
+                      },
+                icon: const Icon(Icons.calendar_today_outlined),
+                label: Text(v == null ? 'No date' : DateFormatter.date(v)),
+              ),
+            ),
+            if (v != null)
+              IconButton(
+                tooltip: 'Remove date',
+                onPressed: enabled ? () => onChanged(null) : null,
+                icon: const Icon(Icons.close),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}

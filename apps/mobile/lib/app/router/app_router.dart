@@ -20,6 +20,8 @@ import '../../features/onboarding/presentation/pages/currency_page.dart';
 import '../../features/onboarding/presentation/pages/onboarding_intro_page.dart';
 import '../../features/onboarding/presentation/pages/opening_balance_page.dart';
 import '../../features/onboarding/presentation/pages/timezone_page.dart';
+import '../../features/savings/presentation/pages/new_savings_goal_page.dart';
+import '../../features/savings/presentation/pages/savings_goals_page.dart';
 import '../../features/settings/presentation/pages/more_page.dart';
 import '../../features/transactions/presentation/pages/record_transaction_page.dart';
 import '../../features/transactions/presentation/pages/transaction_details_page.dart';
@@ -104,6 +106,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: RoutePaths.more,
                 builder: (context, state) => const MorePage(),
                 routes: [
+                  GoRoute(
+                    path: 'savings',
+                    builder: (context, state) => const SavingsGoalsPage(),
+                    routes: [
+                      GoRoute(
+                        path: 'new',
+                        builder: (context, state) => const NewSavingsGoalPage(),
+                      ),
+                    ],
+                  ),
                   GoRoute(
                     path: 'bills',
                     builder: (context, state) => const BillsPage(),

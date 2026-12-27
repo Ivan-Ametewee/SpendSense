@@ -38,6 +38,13 @@ class MorePage extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.go(RoutePaths.bills),
           ),
+          ListTile(
+            leading: const Icon(Icons.savings_outlined),
+            title: const Text('Savings goals'),
+            subtitle: const Text('What you are saving towards'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.go(RoutePaths.savingsGoals),
+          ),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.logout),
