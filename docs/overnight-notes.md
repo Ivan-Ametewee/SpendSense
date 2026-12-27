@@ -27,9 +27,10 @@
 - **What-if (12.3):** try spending, extra income or a late payment against the next 30 days. You see the effect in words and on a chart, and can save, reopen or delete what-ifs. Nothing is recorded.
 - **Affordability and resilience (12.4):** "Can I afford it?" checks a purchase. "How prepared am I?" shows bills, savings, income certainty, debt and the 90-day outlook in plain words, each with how it is worked out.
 - **Coach tab (13):** ask questions, see the answer with its supporting figures (marked Projected, Estimated or What if) and a link to the forecast, what-if or check behind it. Follow-up suggestions, history, delete, and a clear "Not sent. Try again" when the AI is down. Live answers still need the OpenRouter key.
-- **Checks:** 239 Flutter tests; `flutter analyze` clean; the debug APK builds.
+- **Offline (14):** with no connection, income and expenses are saved on the phone (SQLite via Drift) and synced later through the new `POST /sync/push`. A banner on Transactions shows what's waiting; entries the server can't take can be retried or discarded. Accounts and categories work offline from the last fetch.
+- **Checks:** 257 Flutter tests; `flutter analyze` clean; the debug APK builds.
 - **What broke:** nothing is left broken. Test-only snags (lazy lists, finders) were fixed along the way.
-- **☕ Where to start:** still question 3 (try the app on your phone). Next up: Phase 14.
+- **☕ Where to start:** still question 3 (try the app on your phone). Next up: Phase 15.
 
 **Update, 27 Dec (Phases 9 and 10):**
 - **Phase 9, notifications:** `GET /notifications` (status filter, cursor paging), `GET /notifications/:id`, `POST …/read`, `POST …/dismiss`, and `GET/PATCH /notifications/preferences` (per-kind switches, quiet hours, bill reminder lead time, DAILY/WEEKLY repeats).
@@ -219,6 +220,9 @@ Nothing is left on a branch.
 | 12.3.1-12.3.11 What-if | ✅ | 0c79d97 | |
 | 12.4.1-12.4.8 Affordability, resilience | ✅ | ed05566 | |
 | 13.1.1-13.2.5 AI coach | ✅ | 6f2c703 | fixed a dialog that popped the page |
+| 14.3.4-14.3.5 server sync push | ✅ | 6ff3758 | 11 integration tests |
+| 14.1.1-14.1.7 local DB (Drift) | ✅ | c644c09 | |
+| 14.2.1-14.3.11 offline entry + sync | ✅ | 13f9e4e | |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
@@ -445,6 +449,13 @@ Nothing is left on a branch.
   - Coach: the API answers in one piece (no streaming), so a "Checking your numbers…" bubble stands in for 13.1.11. The coach's words and the verified figures are shown separately. Figures come only from the server's `supportingFacts`, never parsed from the AI's text.
   - Coach: a failed question stays in the chat marked "Not sent", and retrying resends the same text. Nothing is sent twice automatically.
   - Bubbles size themselves with a LayoutBuilder, not MediaQuery. (Test MediaQuery has no size, which hid every message.)
+  - Offline scope: only income and expenses can be saved offline (the spec's sync example). Transfers, corrections and the other screens need a connection and show the usual offline error.
+  - Entries are saved locally only when the request couldn't reach the server (network or timeout), not always local-first. The entry's idempotency key becomes the operation id, so if a timed-out request actually went through, the sync replay returns the same transaction.
+  - Server: `POST /sync/push` uses the existing idempotency records as its durable log, so there are no new tables. Results are SYNCED / CONFLICT / FAILED / RETRY (see spec §22.1). `GET /sync/pull` and `/sync/status` (§22.2-22.3) aren't in tasks.md and are not built.
+  - Sync runs on sign-in, every minute while the app is open, and on "Sync now". There's no connectivity plugin. Retries back off from 30 s to 30 min.
+  - Sign-out clears the cached accounts and categories but keeps queued entries, tagged with their user, so nothing is lost and no one else sees them.
+  - Changed Drift schema v1 in place (user ids, a key-value table) since no installs exist yet. From the first install on, every change needs a version bump plus an onUpgrade step.
+  - The generated `app_database.g.dart` is committed, so builds don't need `build_runner`. After changing tables, run `dart run build_runner build`.
   - Debts: "the money moved just now" is off by default, so an older debt doesn't change today's balances. Interest and fee splits on repayments aren't asked for yet; the whole amount counts against the principal.
 
 ## Task log
