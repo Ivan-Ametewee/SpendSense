@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:spendsense/app/app.dart';
-import 'package:spendsense/app/router/app_router.dart';
+import 'package:go_router/go_router.dart';
 import 'package:spendsense/app/router/route_names.dart';
 import 'package:spendsense/core/errors/app_failure.dart';
 import 'package:spendsense/features/authentication/domain/auth_repository.dart';
-import 'package:spendsense/features/authentication/presentation/providers/auth_providers.dart';
 import 'package:spendsense/features/dashboard/presentation/pages/home_page.dart';
 
 import '../../helpers/fake_auth_repository.dart';
+import '../../helpers/test_app.dart';
 
 Future<FakeAuthRepository> _open(
   WidgetTester tester,
@@ -18,20 +16,9 @@ Future<FakeAuthRepository> _open(
   double textScale = 1,
 }) async {
   final repo = auth ?? FakeAuthRepository();
-  final container = ProviderContainer(
-    overrides: [authRepositoryProvider.overrideWithValue(repo)],
-  );
-  addTearDown(container.dispose);
-  await tester.pumpWidget(
-    MediaQuery(
-      data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
-      child: UncontrolledProviderScope(
-        container: container,
-        child: const SpendSenseApp(),
-      ),
-    ),
-  );
-  container.read(appRouterProvider).go(path);
+  await tester.pumpWidget(testApp(auth: repo, textScale: textScale));
+  await tester.pumpAndSettle();
+  GoRouter.of(tester.element(find.byType(Navigator).first)).go(path);
   await tester.pumpAndSettle();
   return repo;
 }

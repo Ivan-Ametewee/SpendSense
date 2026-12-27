@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:spendsense/app/app.dart';
 import 'package:spendsense/features/authentication/presentation/pages/register_page.dart';
 import 'package:spendsense/features/authentication/presentation/pages/sign_in_page.dart';
 import 'package:spendsense/features/authentication/presentation/pages/welcome_page.dart';
+import '../../helpers/test_app.dart';
 
 void main() {
   testWidgets('welcome leads to registration and sign-in', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: SpendSenseApp()));
+    await tester.pumpWidget(testApp());
     await tester.pumpAndSettle();
     expect(find.byType(WelcomePage), findsOneWidget);
 

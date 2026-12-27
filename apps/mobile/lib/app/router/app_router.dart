@@ -4,13 +4,21 @@ import 'package:go_router/go_router.dart';
 import '../../features/authentication/presentation/pages/register_page.dart';
 import '../../features/authentication/presentation/pages/sign_in_page.dart';
 import '../../features/authentication/presentation/pages/welcome_page.dart';
+import '../../features/authentication/presentation/providers/auth_providers.dart';
 import '../../features/dashboard/presentation/pages/home_page.dart';
+import 'auth_redirect.dart';
 import 'route_names.dart';
 
-/// Application router. Auth redirects are added in Task 10.2.9.
+/// Application router, protected by the auth redirect (Task 10.2.9).
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final auth = ref.watch(authStatusProvider);
   final router = GoRouter(
-    initialLocation: RoutePaths.welcome,
+    initialLocation: RoutePaths.home,
+    refreshListenable: auth,
+    redirect: (context, state) => authRedirect(
+      signedIn: auth.isSignedIn,
+      location: state.matchedLocation,
+    ),
     routes: [
       GoRoute(
         path: RoutePaths.welcome,

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:spendsense/app/app.dart';
 import 'package:spendsense/features/authentication/presentation/pages/welcome_page.dart';
 import 'package:spendsense/app/theme/app_colors.dart';
 import 'package:spendsense/app/theme/app_theme.dart';
 import 'package:spendsense/app/theme/app_typography.dart';
 import 'package:spendsense/app/theme/finance_colors.dart';
+import '../../helpers/test_app.dart';
 
 void main() {
   group('AppTheme.light', () {
@@ -39,7 +38,7 @@ void main() {
   testWidgets('sample screen renders using the application theme', (
     tester,
   ) async {
-    await tester.pumpWidget(const ProviderScope(child: SpendSenseApp()));
+    await tester.pumpWidget(testApp());
 
     expect(find.byType(WelcomePage), findsOneWidget);
     final context = tester.element(find.byType(WelcomePage));
@@ -56,12 +55,7 @@ void main() {
   });
 
   testWidgets('sample screen survives 2x text scaling', (tester) async {
-    await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-        child: const ProviderScope(child: SpendSenseApp()),
-      ),
-    );
+    await tester.pumpWidget(testApp(textScale: 2));
     expect(tester.takeException(), isNull);
   });
 }

@@ -11,6 +11,13 @@ class SupabaseAuthRepository implements AuthRepository {
   final GoTrueClient _auth;
 
   @override
+  bool get isSignedIn => _auth.currentSession != null;
+
+  @override
+  Stream<bool> get signedInChanges =>
+      _auth.onAuthStateChange.map((s) => s.session != null).distinct();
+
+  @override
   Future<void> signIn({required String email, required String password}) =>
       _guard(() => _auth.signInWithPassword(email: email, password: password));
 
@@ -25,8 +32,16 @@ class SupabaseAuthRepository implements AuthRepository {
         : SignUpOutcome.signedIn;
   });
 
+  /// Task 10.2.8: ends the session on this device. Signed out locally
+  /// even if the server can't be reached.
   @override
-  Future<void> signOut() => _guard(() => _auth.signOut());
+  Future<void> signOut() async {
+    try {
+      await _auth.signOut();
+    } on AuthException {
+      // The local session is cleared regardless.
+    }
+  }
 
   static Future<T> _guard<T>(Future<T> Function() call) async {
     try {
