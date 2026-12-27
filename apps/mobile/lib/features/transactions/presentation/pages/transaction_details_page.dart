@@ -10,6 +10,7 @@ import '../../../../shared/widgets/state_views.dart';
 import '../../../accounts/presentation/providers/account_providers.dart';
 import '../../domain/transaction.dart';
 import '../providers/transaction_providers.dart';
+import '../widgets/transaction_change_actions.dart';
 import '../widgets/transaction_tile.dart';
 
 /// Task 11.2.5: one transaction as the server recorded it.
@@ -88,6 +89,10 @@ class _Details extends ConsumerWidget {
             text: 'This cancels an earlier transaction. See it',
             onTap: () => context.push(RoutePaths.transaction(t.reversalOfId!)),
           ),
+        if (TransactionChangeActions.canChange(t)) ...[
+          const SizedBox(height: AppSpacing.xl),
+          TransactionChangeActions(transaction: t),
+        ],
       ],
     );
   }

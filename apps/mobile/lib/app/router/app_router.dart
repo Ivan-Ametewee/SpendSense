@@ -71,6 +71,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     builder: (context, state) => TransactionDetailsPage(
                       transactionId: state.pathParameters['id']!,
                     ),
+                    routes: [
+                      GoRoute(
+                        path: 'correct',
+                        builder: (context, state) => RecordTransactionPage(
+                          correctingId: state.pathParameters['id'],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

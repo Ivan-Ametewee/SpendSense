@@ -73,6 +73,16 @@ abstract final class Validators {
     return m.group(1) == null ? minor : -minor;
   }
 
+  /// The inverse of [parseAmount], for prefilling a field:
+  /// 125050 -> "1250.50".
+  static String amountText(int minor, {int decimals = 2}) {
+    if (decimals == 0) return '$minor';
+    final p = _pow10(decimals);
+    final sign = minor < 0 ? '-' : '';
+    final m = minor.abs();
+    return '$sign${m ~/ p}.${(m % p).toString().padLeft(decimals, '0')}';
+  }
+
   static int _pow10(int n) {
     var r = 1;
     for (var i = 0; i < n; i++) {
