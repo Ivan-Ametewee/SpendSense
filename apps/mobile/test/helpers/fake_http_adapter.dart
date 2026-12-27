@@ -12,6 +12,9 @@ class FakeHttpAdapter implements HttpClientAdapter {
   final (int, Object?) Function(RequestOptions request) handler;
   final requests = <RequestOptions>[];
 
+  /// The headers of each request as sent (options objects can be reused).
+  final sentHeaders = <Map<String, dynamic>>[];
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -19,6 +22,7 @@ class FakeHttpAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    sentHeaders.add(Map.of(options.headers));
     final (status, body) = handler(options);
     return ResponseBody.fromString(
       body == null ? '' : jsonEncode(body),
