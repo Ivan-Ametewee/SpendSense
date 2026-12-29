@@ -1,0 +1,44 @@
+# Render Blueprint for the SpendSense backend (Task 16.4.4).
+# Secrets are marked sync: false: Render asks for them when the Blueprint is
+# first applied and never reads them from this file.
+services:
+  - type: web
+    name: spendsense-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: apps/backend
+    # Free instances have no pre-deploy step, so migrations run at build time.
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build && npx prisma migrate deploy
+    startCommand: npm run start:prod
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: API_PREFIX
+        value: api/v1
+      - key: JWT_AUDIENCE
+        value: authenticated
+      - key: OPENROUTER_TIMEOUT_MS
+        value: "30000"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: JWT_ISSUER
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        sync: false
