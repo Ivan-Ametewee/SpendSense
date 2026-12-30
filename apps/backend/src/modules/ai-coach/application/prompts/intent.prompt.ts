@@ -28,6 +28,6 @@ Reply with only a JSON object of this shape (omit entities you cannot read from 
     "delayDays": whole days income is late, 1-90,
     "scenarioType": "ONE_TIME_EXPENSE" | "ONE_TIME_INCOME" | "INCOME_DELAY"
   },
-  "missingInformation": short notes on what the question leaves out that the answer needs
+  "missingInformation": an array of at most 5 short strings (each under 200 characters) naming what the question leaves out that the answer needs, or [] if nothing; the app looks up the user's balances, bills and income itself, so never list those
 }`;
 }
