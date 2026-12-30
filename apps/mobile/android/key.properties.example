@@ -1,0 +1,5 @@
+# Copy to android/key.properties (gitignored) and fill in. Never commit it.
+storeFile=C:/Users/<you>/spendsense-release.jks
+storePassword=<keystore password>
+keyAlias=spendsense
+keyPassword=<key password, usually the same>
