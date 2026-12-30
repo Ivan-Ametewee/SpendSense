@@ -5,7 +5,7 @@
 **Two things need you; neither blocks the next phases.**
 
 1. **OpenRouter key, so the coach can talk to a real model (Phase 8).** Put `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in `apps/backend/.env`. Pick a model that supports JSON output; any current OpenRouter chat model with "JSON mode" works. Until then, `POST /ai-coach/chat` returns 503 "The financial coach is not set up yet." Everything else in Phase 8 is tested with a fake model. Privacy note: the coach sends your question, recent turns, and a short list of figures (balances, bill names, projected balances) to OpenRouter and the model provider. It never sends account numbers or the full ledger. Say if that's not OK.
-2. **Upstash Redis URL (Phase 9.2 background jobs).** Create a free Upstash Redis database and put its `rediss://…` URL in `apps/backend/.env` as `REDIS_URL`. Until then 9.2.1–9.2.4 and 9.2.6 (queue, scheduled jobs, failed-job handling) wait. The alerts themselves (9.3) are built and can already be run directly.
+2. ~~**Upstash Redis URL**~~: added 2026-12-30; Phase 9.2 is done. Add the same `REDIS_URL` in Render's environment settings so production runs the daily alerts.
 3. **Try the app on your phone (5 minutes); this checks real sign-in, which tests can't.** From `apps/mobile`, with the backend running (`npm run start:dev` in `apps/backend`) and the phone on USB: `adb reverse tcp:3000 tcp:3000`, then `flutter run --dart-define-from-file=config/dev.json`. Register with your real email, open the confirmation link, sign in, and go through the four setup steps. `config/dev.json` is gitignored; I filled it from the backend `.env` with only the Supabase URL and the public publishable key. If the confirmation link opens a "localhost" page, set **Site URL** in Supabase → Authentication → URL Configuration; the account is confirmed either way.
 4. **Deployment (16.4): decided 2026-12-29.** Render (free web service, `render.yaml` at the repo root), the same Supabase project, and the same Upstash database. Still needed from you: the Upstash `REDIS_URL`, linking the repo in Render (New → Blueprint), and an Android keystore for the release build.
 
@@ -203,7 +203,7 @@ Nothing is left on a branch.
 | 8.5.1-8.5.8 Conversation management and AI chat | ✅ | b99ddcf | |
 | 9.1.1-9.1.5 Notification foundation | ✅ | b05c969, a4620ed | + notification_preferences table |
 | 9.2.5 Duplicate prevention | ✅ | 1f96502 | Done early; rest of 9.2 waits for REDIS_URL |
-| 9.2.1-9.2.4, 9.2.6 Queue and scheduled jobs | ⏸ | | Needs your Upstash REDIS_URL |
+| 9.2.1-9.2.4, 9.2.6 Queue and scheduled jobs | ✅ | (this commit) | BullMQ `notifications` queue, daily 06:00 Africa/Accra run, retries, failed jobs kept 14 days |
 | 9.3.1-9.3.5 Financial alerts | ✅ | d4dd2b6 | |
 | Restore overwritten model tests (5.3.9, 6.1.3) | ✅ | 7874de6 | |
 | 10.1.1-10.1.9 Mobile architecture | ✅ | c970688…8131c82 | One commit per task |
@@ -244,6 +244,12 @@ Nothing is left on a branch.
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
+- **Phase 9.2 background jobs (2026-12-30).**
+  - **On only in production by default** (`BACKGROUND_JOBS=true|false` overrides). Dev and production share one database and one Redis, so a dev worker would repeat production's work and use Upstash commands. Queues are prefixed per environment (`spendsense-production`, `spendsense-development`).
+  - **Idle polling tuned down** (5-minute long poll and stalled check): about 600 Redis commands a day per idle worker instead of about 35,000, to stay inside Upstash's free plan.
+  - **No outbox yet.** Architecture §15.3 asks for one when jobs are published from business transactions. The only job so far is the daily scheduled run, and every alert has a unique key, so a lost or repeated run can't lose or duplicate an alert. Add the outbox when transactions start enqueueing jobs (forecast refresh).
+  - **Render free plan sleeps** after 15 idle minutes, and the worker sleeps with it. A 06:00 run that falls in a sleep happens when the service next wakes. A paid instance, or a ping that keeps it awake, makes it run on time.
+
 
 - **Cloud Supabase replaces the local Docker stack.** You created a cloud project. `apps/backend/supabase/config.jsonc` is kept: it's harmless, and the Supabase CLI can use it to link the project later.
 - **The Prisma client is generated into `apps/backend/src/generated/prisma`** (gitignored). The production build only compiles `src/`. With the client outside `src/`, `nest build` failed (TS6059). Prisma's own guides use this location.

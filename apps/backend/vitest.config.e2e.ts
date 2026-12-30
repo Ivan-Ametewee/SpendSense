@@ -14,6 +14,8 @@ export default defineConfig({
         'postgresql://postgres:postgres@localhost:5432/spendsense_test',
       SUPABASE_URL: 'https://test.supabase.co',
       JWT_ISSUER: 'https://test.supabase.co/auth/v1',
+      // Blank wins over .env's real Redis; empty counts as not configured.
+      REDIS_URL: '',
     },
   },
 });

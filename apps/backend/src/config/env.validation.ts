@@ -19,6 +19,7 @@ export const envSchema = z.object({
   JWT_AUDIENCE: z.string().min(1).default('authenticated'),
 
   REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
+  BACKGROUND_JOBS: z.enum(['true', 'false']).optional(),
 
   OPENROUTER_API_KEY: optionalString,
   OPENROUTER_MODEL: optionalString,

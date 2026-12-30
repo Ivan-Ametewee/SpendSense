@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConditionalModule, ConfigModule } from '@nestjs/config';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { validateEnv } from './config/env.validation.js';
 import { OwnershipModule } from './common/ownership/ownership.module.js';
@@ -25,6 +25,8 @@ import { HealthModule } from './modules/health/health.module.js';
 import { PreferencesModule } from './modules/preferences/preferences.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { SyncModule } from './modules/sync/sync.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
+import { backgroundJobsEnabled } from './infrastructure/queue/queue.constants.js';
 
 @Module({
   imports: [
@@ -61,6 +63,8 @@ import { SyncModule } from './modules/sync/sync.module.js';
     AiCoachModule,
     NotificationsModule,
     SyncModule,
+    // Workers and schedules: production by default (see backgroundJobsEnabled).
+    ConditionalModule.registerWhen(JobsModule, backgroundJobsEnabled),
   ],
 })
 export class AppModule {}

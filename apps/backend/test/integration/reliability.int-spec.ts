@@ -1,8 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppException } from '../../src/common/exceptions/app.exception.js';
 import { ErrorCode } from '../../src/common/exceptions/error-codes.js';
+import { validateEnv } from '../../src/config/env.validation.js';
 import { JournalService } from '../../src/modules/accounting/application/services/journal.service.js';
 import {
   AI_MODEL_PROVIDER,
@@ -22,18 +24,22 @@ const downModel: AIModelProvider = {
     ),
 };
 
-// Readiness must report a Redis that can't be reached (Task 16.3.8).
-const savedRedisUrl = process.env.REDIS_URL;
+// Readiness must report a Redis that can't be reached (Task 16.3.8). The
+// config is handed in directly: ConfigModule has already read .env's
+// REDIS_URL, so changing process.env here would not reach the app.
+const deadRedisConfig = new ConfigService(
+  validateEnv({ ...process.env, REDIS_URL: 'redis://127.0.0.1:1' }),
+);
 let ctx: Awaited<ReturnType<typeof createApiApp>>;
 beforeAll(async () => {
-  process.env.REDIS_URL = 'redis://127.0.0.1:1';
-  ctx = await createApiApp({ overrides: [[AI_MODEL_PROVIDER, downModel]] });
+  ctx = await createApiApp({
+    overrides: [
+      [AI_MODEL_PROVIDER, downModel],
+      [ConfigService, deadRedisConfig],
+    ],
+  });
 });
-afterAll(async () => {
-  await ctx.close();
-  if (savedRedisUrl === undefined) delete process.env.REDIS_URL;
-  else process.env.REDIS_URL = savedRedisUrl;
-});
+afterAll(() => ctx.close());
 afterEach(() => vi.restoreAllMocks());
 
 const http = () => request(ctx.app.getHttpServer());
