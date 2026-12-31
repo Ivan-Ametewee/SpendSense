@@ -6,8 +6,8 @@
 
 1. **OpenRouter key, so the coach can talk to a real model (Phase 8).** Put `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in `apps/backend/.env`. Pick a model that supports JSON output; any current OpenRouter chat model with "JSON mode" works. Until then, `POST /ai-coach/chat` returns 503 "The financial coach is not set up yet." Everything else in Phase 8 is tested with a fake model. Privacy note: the coach sends your question, recent turns, and a short list of figures (balances, bill names, projected balances) to OpenRouter and the model provider. It never sends account numbers or the full ledger. Say if that's not OK.
 2. ~~**Upstash Redis URL**~~: added 2026-12-30; Phase 9.2 is done. Add the same `REDIS_URL` in Render's environment settings so production runs the daily alerts.
-3. **Try the app on your phone (5 minutes); this checks real sign-in, which tests can't.** From `apps/mobile`, with the backend running (`npm run start:dev` in `apps/backend`) and the phone on USB: `adb reverse tcp:3000 tcp:3000`, then `flutter run --dart-define-from-file=config/dev.json`. Register with your real email, open the confirmation link, sign in, and go through the four setup steps. `config/dev.json` is gitignored; I filled it from the backend `.env` with only the Supabase URL and the public publishable key. If the confirmation link opens a "localhost" page, set **Site URL** in Supabase → Authentication → URL Configuration; the account is confirmed either way.
-4. **Deployment (16.4): decided 2026-12-29.** Render (free web service, `render.yaml` at the repo root), the same Supabase project, and the same Upstash database. Still needed from you: the Upstash `REDIS_URL`, linking the repo in Render (New → Blueprint), and an Android keystore for the release build.
+3. ~~**Try the app on your phone**~~: done 2026-12-31 with the signed release build against production.
+4. ~~**Deployment (16.4)**~~: done 2026-12-31. The backend runs on Render (`https://spendsense-api-ydhp.onrender.com`) with the same Supabase and Upstash. The signed release app was tested on your phone: sign-in, setup, an expense, the forecast and the coach all worked. Keep `spendsense-release.jks` and its password safe; you need them for every update.
 
 - ~~Two leftover test users~~: you approved, and I deleted exactly those two (2026-12-27). The full run after that ended with "db: clean".
 - ~~Task 1.2.24 reset check~~: approved and done (2026-12-26). `npm run db:verify-migrations` creates a throwaway database, runs `prisma migrate reset` twice plus `migrate status`, checks that every app table has RLS, then drops it. All 28 migrations rebuilt cleanly both times. Your dev database was never reset. Note: when Claude runs it, Prisma asks for your consent each time; when you run it yourself, it just runs.
@@ -240,7 +240,7 @@ Nothing is left on a branch.
 | 16.3.1-16.3.9 security, reliability | ✅ | c93aff4 | + backup runbook |
 | 16.2.1-16.2.10 mobile quality | ✅ | c292717 | + 5 loading tests |
 | 16.1.1-16.1.9 backend quality | ✅ | 1780318 | + DB ownership triggers |
-| 16.4 deployment | 🔄 | | 16.4.4 `render.yaml` done; rest needs Render link, Redis URL, keystore |
+| 16.4 deployment | ✅ | c4bc02d, 1e5dcd8 | Render + same Supabase/Upstash; signed APK; live checks passed on a real phone (16.4.8-16.4.12) |
 | Phase 2 acceptance | `accounting-engine.api.int-spec.ts` (trial balance, per-account reconstruction, accounting equation) |
 
 ## Decisions (and why)
